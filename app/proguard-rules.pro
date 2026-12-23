@@ -1,0 +1,2 @@
+-dontwarn org.jspecify.annotations.**
+-dontwarn javax.annotation.**

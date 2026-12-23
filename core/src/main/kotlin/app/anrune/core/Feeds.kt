@@ -1,0 +1,117 @@
+package app.anrune.core
+
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import java.net.URI
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+data class FeedLink(val url: String, val type: String, val rel: String, val title: String = "")
+
+data class FeedEntry(
+    val id: String,
+    val title: String,
+    val author: String,
+    val summary: String,
+    val updated: Long?,
+    val links: List<FeedLink>,
+) {
+    val navigation: FeedLink? get() = links.firstOrNull { ("opds-catalog" in it.type || "atom+xml" in it.type) && "acquisition" !in it.rel && it.rel != "self" }
+    val page: FeedLink? get() = links.firstOrNull { "html" in it.type || it.type.isEmpty() }
+    val cover: FeedLink? get() = links.firstOrNull { "thumbnail" in it.rel } ?: links.firstOrNull { "/image" in it.rel || "cover" in it.rel }
+
+    /** Файлы, которые читалка умеет открыть; удобные для перевёрстки форматы первыми. */
+    val downloads: List<FeedLink> get() = links.filter { "acquisition" in it.rel && "buy" !in it.rel && "borrow" !in it.rel && rank(it.type) < 99 }.sortedBy { rank(it.type) }
+
+    private fun rank(t: String) = ORDER.indexOfFirst { it in t }.let { if (it < 0) 99 else it }
+
+    private companion object {
+        val ORDER = listOf("fb2", "epub", "fictionbook", "officedocument.wordprocessing", "rtf", "text/html", "text/plain", "comicbook+zip", "pdf")
+    }
+}
+
+data class Feed(val title: String, val entries: List<FeedEntry>, val next: String?, val search: String?, val isOpds: Boolean)
+
+object FeedParser {
+    fun parse(xml: String, baseUrl: String): Feed {
+        val doc = parseXml(xml)
+        val root = doc.children().firstOrNull { it.local() in setOf("feed", "rss", "rdf") }
+            ?: throw BookException(BookError.UNSUPPORTED, "not a feed")
+        return if (root.local() == "feed") atom(root, baseUrl) else rss(root, baseUrl)
+    }
+
+    private fun atom(root: Element, base: String): Feed {
+        fun links(e: Element) = e.childrenNamed("link").filter { it.attr("href").isNotEmpty() }
+            .map { FeedLink(resolve(base, it.attr("href")), it.attr("type"), it.attr("rel"), it.attr("title")) }
+        val own = links(root)
+        val entries = root.childrenNamed("entry").map { e ->
+            val body = e.child("summary") ?: e.child("content")
+            FeedEntry(
+                id = e.child("id")?.text()?.ifEmpty { null } ?: links(e).firstOrNull()?.url ?: e.child("title")?.text().orEmpty(),
+                title = e.child("title")?.text().orEmpty(),
+                author = e.childrenNamed("author").mapNotNull { it.child("name")?.text() }.joinToString(", "),
+                summary = Jsoup.parse(body?.wholeText().orEmpty()).text(),
+                updated = (e.child("updated") ?: e.child("published"))?.text()?.let(::date),
+                links = links(e),
+            )
+        }
+        return Feed(
+            root.child("title")?.text().orEmpty(), entries, own.firstOrNull { it.rel == "next" }?.url,
+            own.firstOrNull { it.rel == "search" && "{searchTerms}" in it.url }?.url,
+            isOpds = (own + entries.flatMap { it.links }).any { "opds" in it.type || "opds-spec" in it.rel },
+        )
+    }
+
+    private fun rss(root: Element, base: String): Feed {
+        val channel = root.child("channel") ?: root
+        val items = root.allNamed("item").map { e ->
+            val links = e.childrenNamed("enclosure").map { FeedLink(resolve(base, it.attr("url")), it.attr("type"), "http://opds-spec.org/acquisition") }
+            val page = e.child("link")?.text()?.trim().orEmpty()
+            FeedEntry(
+                id = e.child("guid")?.text()?.ifEmpty { null } ?: page.ifEmpty { e.child("title")?.text().orEmpty() },
+                title = Jsoup.parse(e.child("title")?.wholeText().orEmpty()).text(),
+                author = (e.child("creator") ?: e.child("author"))?.text().orEmpty(),
+                summary = Jsoup.parse(e.child("description")?.wholeText().orEmpty()).text(),
+                updated = (e.child("pubdate") ?: e.child("date"))?.text()?.let(::date),
+                links = links + if (page.isEmpty()) emptyList() else listOf(FeedLink(resolve(base, page), "text/html", "alternate")),
+            )
+        }
+        return Feed(channel.child("title")?.text().orEmpty(), items, null, null, false)
+    }
+
+    fun searchUrl(template: String, query: String): String =
+        template.replace("{searchTerms}", java.net.URLEncoder.encode(query, "UTF-8")).replace(Regex("""\{[^}]*\?}"""), "")
+
+    fun resolve(base: String, href: String): String =
+        runCatching { URI(base).resolve(href.trim().replace(" ", "%20").replace("{", "%7B").replace("}", "%7D")).toString() }
+            .getOrDefault(href).replace("%7B", "{").replace("%7D", "}")
+
+    private fun date(s: String): Long? =
+        runCatching { OffsetDateTime.parse(s.trim()).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching { Instant.from(DateTimeFormatter.RFC_1123_DATE_TIME.withLocale(Locale.ENGLISH).parse(s.trim())).toEpochMilli() }.getOrNull()
+}
+
+/** Открытый HTTP допустим только внутри домашней сети — там живут Calibre и домашние серверы. */
+object UrlPolicy {
+    fun normalize(raw: String): String? {
+        val s = raw.trim()
+        val url = if ("://" in s) s else "https://$s"
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        val host = uri.host ?: return null
+        return when (uri.scheme.lowercase()) {
+            "https" -> url
+            "http" -> if (isLocal(host)) url else null
+            else -> null
+        }
+    }
+
+    fun isLocal(host: String): Boolean {
+        val h = host.lowercase().trim('[', ']')
+        if (h == "localhost" || h.endsWith(".local") || h == "::1") return true
+        val p = h.split('.').map { it.toIntOrNull() ?: return false }
+        return p.size == 4 && p.all { it in 0..255 } &&
+            (p[0] == 10 || p[0] == 127 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] in 16..31)
+    }
+}
