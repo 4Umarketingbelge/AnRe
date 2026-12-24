@@ -70,6 +70,11 @@
     <string name="calendar">Календарь</string>
     <string name="cancel">Отмена</string>
     <string name="case_sensitive">Учитывать регистр</string>
+    <string name="cat_formats_unknown">AnRe пока не открывает такие форматы: %1$s</string>
+    <string name="cat_insecure">Сайт отдаёт это только без шифрования: в чужой сети файл могут увидеть или подменить</string>
+    <string name="cat_insecure_go">Всё равно скачать</string>
+    <string name="cat_on_shelf">Уже на полке</string>
+    <string name="cat_on_site">Открыть на сайте</string>
     <string name="catalog_address">Адрес OPDS, RSS или Calibre</string>
     <string name="catalogs">Каталоги и ленты</string>
     <string name="change_cover">Сменить обложку</string>
@@ -229,7 +234,6 @@
     <string name="library_title">Библиотека</string>
     <string name="licenses">Шрифты Literata и PT Serif, SIL Open Font License 1.1</string>
     <string name="line_height">Между строками</string>
-    <string name="load_more">Загрузить ещё</string>
     <string name="lock_hint">Отпечаток, лицо или код устройства при входе</string>
     <string name="lock_library">Блокировать библиотеку</string>
     <string name="lock_touch">Заблокировать касания</string>
@@ -296,6 +300,7 @@
     <string name="no_fandom">Без фандома: %1$d</string>
     <string name="no_notes">Заметок пока нет</string>
     <string name="no_source">Ссылки нет. Укажите её в карточке, чтобы проверять новые главы.</string>
+    <string name="not_a_book">Сайт прислал страницу вместо книги: возможно, книга недоступна или нужен вход</string>
     <string name="not_imported">Не удалось импортировать: %1$d</string>
     <string name="note_detached">Абзац удалён в новой редакции</string>
     <string name="note_missing">Текста сноски в файле нет</string>
@@ -357,6 +362,7 @@
     <string name="recap_title">Где мы остановились</string>
     <string name="recognize">Распознать фандомы</string>
     <string name="recognizing">Просматриваю книги: %1$d из %2$d</string>
+    <string name="refresh">Обновить</string>
     <string name="remark">Замечание</string>
     <string name="remark_fact">Факт</string>
     <string name="remark_logic">Логика</string>
@@ -463,6 +469,8 @@
     <string name="status_rereading">Перечитываю</string>
     <string name="status_waiting">Жду продолжения</string>
     <string name="stop">Остановить</string>
+    <string name="style_sample">Снег шёл весь вечер, и дорога к маяку пропала из виду. Смотритель зажёг лампу и долго слушал, как ветер перебирает доски причала.</string>
+    <string name="style_sample_2">На третий день из-за мыса показался чужой парус. Никто не ждал гостей в такую погоду, но чайник всё равно поставили.</string>
     <string name="subscribe">Подписаться</string>
     <string name="subscribed">Вы подписаны</string>
     <string name="swipe_brightness">Свайп у левого края: яркость</string>

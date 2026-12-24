@@ -88,6 +88,7 @@ import app.anre.data.TurnStyle
 import app.anre.data.Typography
 import app.anre.reader.Fonts
 import app.anre.reader.Sheet
+import app.anre.reader.StyleSample
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -161,19 +162,19 @@ fun StyleEditor(themeId: String, type: Typography, onTheme: (String) -> Unit, on
     Choice(fonts, { it == type.font }, { when (it) { "literata" -> "Literata"; "ptserif" -> "PT Serif"; "sans" -> stringResource(R.string.font_sans); "mono" -> stringResource(R.string.font_mono); else -> it.substringBeforeLast('.') } }) { onType(type.copy(font = it)) }
     if (type.font !in Fonts.BUILT_IN) TextButton({ File(app.files.fonts, type.font).delete(); fontsVersion++; onType(type.copy(font = "literata")) }, Modifier.padding(horizontal = 12.dp)) { Text(stringResource(R.string.remove_font)) }
     fun r(v: Float, step: Float) = Math.round(v / step) * step
-    SliderRow(stringResource(R.string.font_size), type.size, 10f..48f, "%.1f".format(type.size)) { onType(type.copy(size = r(it, 0.5f))) }
-    SliderRow(stringResource(R.string.font_weight), type.weight.toFloat(), 200f..900f, type.weight.toString()) { onType(type.copy(weight = r(it, 25f).toInt())) }
-    SliderRow(stringResource(R.string.line_height), type.lineHeight, 1f..2.5f, "%.2f".format(type.lineHeight)) { onType(type.copy(lineHeight = r(it, 0.05f))) }
-    SliderRow(stringResource(R.string.letter_spacing), type.letterSpacing, -0.05f..0.2f, "%.2f".format(type.letterSpacing)) { onType(type.copy(letterSpacing = r(it, 0.01f))) }
-    SliderRow(stringResource(R.string.word_spacing), type.wordSpacing, 0f..0.6f, "%.2f".format(type.wordSpacing)) { onType(type.copy(wordSpacing = r(it, 0.05f))) }
-    SliderRow(stringResource(R.string.paragraph_spacing), type.paragraphSpacing, 0f..2f, "%.1f".format(type.paragraphSpacing)) { onType(type.copy(paragraphSpacing = r(it, 0.1f))) }
-    SliderRow(stringResource(R.string.first_line), type.indent, 0f..4f, "%.1f".format(type.indent)) { onType(type.copy(indent = r(it, 0.1f))) }
-    SliderRow(stringResource(R.string.heading_scale), type.headingScale, 1f..2.2f, "%.2f".format(type.headingScale)) { onType(type.copy(headingScale = r(it, 0.05f))) }
+    SliderRow(stringResource(R.string.font_size), type.size, 10f..48f, "%.1f".format(type.size), live = true) { onType(type.copy(size = r(it, 0.5f))) }
+    SliderRow(stringResource(R.string.font_weight), type.weight.toFloat(), 200f..900f, type.weight.toString(), live = true) { onType(type.copy(weight = r(it, 25f).toInt())) }
+    SliderRow(stringResource(R.string.line_height), type.lineHeight, 1f..2.5f, "%.2f".format(type.lineHeight), live = true) { onType(type.copy(lineHeight = r(it, 0.05f))) }
+    SliderRow(stringResource(R.string.letter_spacing), type.letterSpacing, -0.05f..0.2f, "%.2f".format(type.letterSpacing), live = true) { onType(type.copy(letterSpacing = r(it, 0.01f))) }
+    SliderRow(stringResource(R.string.word_spacing), type.wordSpacing, 0f..0.6f, "%.2f".format(type.wordSpacing), live = true) { onType(type.copy(wordSpacing = r(it, 0.05f))) }
+    SliderRow(stringResource(R.string.paragraph_spacing), type.paragraphSpacing, 0f..2f, "%.1f".format(type.paragraphSpacing), live = true) { onType(type.copy(paragraphSpacing = r(it, 0.1f))) }
+    SliderRow(stringResource(R.string.first_line), type.indent, 0f..4f, "%.1f".format(type.indent), live = true) { onType(type.copy(indent = r(it, 0.1f))) }
+    SliderRow(stringResource(R.string.heading_scale), type.headingScale, 1f..2.2f, "%.2f".format(type.headingScale), live = true) { onType(type.copy(headingScale = r(it, 0.05f))) }
     Section(stringResource(R.string.margins))
-    SliderRow(stringResource(R.string.margin_left), type.left.toFloat(), 0f..96f, type.left.toString()) { onType(type.copy(left = it.toInt())) }
-    SliderRow(stringResource(R.string.margin_right), type.right.toFloat(), 0f..96f, type.right.toString()) { onType(type.copy(right = it.toInt())) }
-    SliderRow(stringResource(R.string.margin_top), type.top.toFloat(), 0f..96f, type.top.toString()) { onType(type.copy(top = it.toInt())) }
-    SliderRow(stringResource(R.string.margin_bottom), type.bottom.toFloat(), 0f..96f, type.bottom.toString()) { onType(type.copy(bottom = it.toInt())) }
+    SliderRow(stringResource(R.string.margin_left), type.left.toFloat(), 0f..96f, type.left.toString(), live = true) { onType(type.copy(left = it.toInt())) }
+    SliderRow(stringResource(R.string.margin_right), type.right.toFloat(), 0f..96f, type.right.toString(), live = true) { onType(type.copy(right = it.toInt())) }
+    SliderRow(stringResource(R.string.margin_top), type.top.toFloat(), 0f..96f, type.top.toString(), live = true) { onType(type.copy(top = it.toInt())) }
+    SliderRow(stringResource(R.string.margin_bottom), type.bottom.toFloat(), 0f..96f, type.bottom.toString(), live = true) { onType(type.copy(bottom = it.toInt())) }
     SwitchRow(stringResource(R.string.justify), type.justify) { onType(type.copy(justify = it)) }
     SwitchRow(stringResource(R.string.hyphens), type.hyphens) { onType(type.copy(hyphens = it)) }
     SwitchRow(stringResource(R.string.publisher_styles), type.publisherStyles, stringResource(R.string.publisher_styles_hint)) { onType(type.copy(publisherStyles = it)) }
@@ -435,6 +436,7 @@ fun SettingsScreen() {
         }
     }
     if (style) Sheet({ style = false }) {
+        StyleSample(s.pageTheme(s.theme), s.type)
         Column(Modifier.verticalScroll(rememberScrollState())) { StyleEditor(s.theme, s.type, { v -> set { it.copy(theme = v) } }, { v -> set { it.copy(type = v) } }) }
     }
     restoring?.let { uri ->

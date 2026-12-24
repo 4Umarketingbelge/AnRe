@@ -13,6 +13,7 @@ import app.anre.data.AppSettings
 import app.anre.data.Backup
 import app.anre.data.Book
 import app.anre.data.BookFiles
+import app.anre.data.Catalog
 import app.anre.data.Http
 import app.anre.data.Library
 import app.anre.data.MoonImport
@@ -57,6 +58,7 @@ class AnreApp : Application(), Configuration.Provider {
     val library by lazy { Library(this, dao, files) { settings.data.first().autoFandom } }
     val http by lazy { Http(this) { settings.data.first().network } }
     val sources by lazy { Sources(library, http) }
+    val catalog by lazy { Catalog(sources, scope, cacheDir) }
     val updater by lazy { Updater(this, Http(this) { true }) }
     val moon by lazy { MoonImport(this, library) }
 

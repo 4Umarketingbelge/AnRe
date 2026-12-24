@@ -65,6 +65,47 @@ class ToolsTest {
         assertEquals(listOf(DiffKind.ADDED, DiffKind.SAME, DiffKind.REMOVED), BookUpdater.diff(old[1], new[2]).map { it.kind })
     }
 
+    /** Устройство записи — как в больших русских каталогах: ссылка на автора стоит раньше файлов. */
+    @Test fun bookEntryIsNotMistakenForItsAuthor() {
+        val feed = FeedParser.parse("""<?xml version="1.0" encoding="utf-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/"><title>Новинки</title>
+            <link href="/opds-opensearch.xml" rel="search" type="application/opensearchdescription+xml"/>
+            <link href="/opds/new/1/new" rel="next" type="application/atom+xml;profile=opds-catalog"/>
+            <entry><title>Маяк</title><id>tag:book:7</id><author><name>Рунина Анна</name><uri>/a/5</uri></author>
+              <link href="/opds/author/5" rel="related" type="application/atom+xml" title="Все книги автора Рунина Анна"/>
+              <link href="/opds/sequence/3" rel="related" type="application/atom+xml" title="Все книги серии Маяки"/>
+              <link href="/b/7" rel="alternate" type="text/html" title="Книга на сайте"/>
+              <category term="Приключения" label="Приключения"/>
+              <content type="text/html">&lt;p class="book"&gt;История смотрителя.&lt;/p&gt;Год издания: 2020&lt;br/&gt;Формат: fb2</content>
+              <link href="/i/7/7/cover.jpg" rel="http://opds-spec.org/image" type="image/jpeg"/>
+              <link href="/i/7/7/small.jpg" rel="http://opds-spec.org/image/thumbnail" type="image/jpeg"/>
+              <link href="/b/7/mobi" rel="http://opds-spec.org/acquisition/open-access" type="application/x-mobipocket-ebook"/>
+              <link href="/b/7/html" rel="http://opds-spec.org/acquisition/open-access" type="application/html+zip"/>
+              <link href="/b/7/epub" rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip"/>
+              <link href="/b/7/fb2" rel="http://opds-spec.org/acquisition/open-access" type="application/fb2+zip"/></entry>
+            <entry><title>По сериям</title><id>s</id><link href="/opds/s" type="application/atom+xml;profile=opds-catalog"/></entry></feed>""", "https://e.org/opds/new")
+        val (book, section) = feed.entries
+        assertTrue(book.isBook)
+        assertNull(book.navigation)
+        assertEquals(listOf("https://e.org/b/7/fb2", "https://e.org/b/7/epub", "https://e.org/b/7/html"), book.downloads.map { it.url })
+        assertEquals(4, book.offers.size)
+        assertEquals(listOf("https://e.org/opds/author/5", "https://e.org/opds/sequence/3"), book.related.map { it.url })
+        assertEquals("https://e.org/i/7/7/small.jpg", book.cover?.url)
+        assertEquals("История смотрителя.\nГод издания: 2020\nФормат: fb2", book.summary)
+        assertEquals(listOf("Приключения"), book.genres)
+        assertEquals("https://e.org/opds/s", section.navigation?.url)
+        assertEquals("https://e.org/opds/new/1/new", feed.next)
+        assertNull(feed.search)
+        val found = FeedParser.searchTemplate("""<OpenSearchDescription><Url type="text/html" template="/find?q={searchTerms}"/><Url type="application/atom+xml" template="/opds/search?q={searchTerms}"/></OpenSearchDescription>""", feed.searchInfo!!)
+        assertEquals("https://e.org/opds/search?q=%D0%BC%D0%B0%D1%8F%D0%BA", FeedParser.searchUrl(found!!, "маяк"))
+    }
+
+    @Test fun singleEntryDocumentIsAFeed() {
+        val f = FeedParser.parse("""<entry xmlns="http://www.w3.org/2005/Atom"><title>Маяк</title><id>1</id><link href="a.epub" rel="http://opds-spec.org/acquisition" type="application/epub+zip"/></entry>""", "https://e.org/b/1")
+        assertEquals("https://e.org/b/a.epub", f.entries.single().downloads.single().url)
+        assertTrue(f.isOpds)
+    }
+
     @Test fun parsesOpdsAndRss() {
         val opds = FeedParser.parse("""<?xml version="1.0"?><feed><title>Каталог</title><link rel="next" href="?p=2"/>
             <link rel="search" type="application/atom+xml" href="/s?q={searchTerms}"/>

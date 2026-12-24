@@ -17,33 +17,45 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
+import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class NetworkDisabled : IOException("network is off")
 class BadAddress : IOException("address is not allowed")
+/** Сайт не умеет https. Скачивать ли без шифрования, решает читатель. */
+class Insecure : IOException("https is not supported")
+class NotABook : IOException("got a web page instead of a book")
 class HttpError(val code: Int) : IOException("HTTP $code")
 
 /** Единственное место, где приложение выходит в сеть, и только после явного разрешения в настройках. */
-class Http(private val context: Context, private val allowed: suspend () -> Boolean) {
+class Http(
+    private val context: Context,
+    private val open: (String) -> HttpURLConnection = { URL(it).openConnection() as HttpURLConnection },
+    private val allowed: suspend () -> Boolean,
+) {
     class Download(val file: File, val name: String, val type: String, val url: String)
 
-    suspend fun get(rawUrl: String, to: File, limit: Long): Download = withContext(Dispatchers.IO) {
+    suspend fun get(rawUrl: String, to: File, limit: Long, insecure: Boolean = false): Download = withContext(Dispatchers.IO) {
         if (!allowed()) throw NetworkDisabled()
-        var url = UrlPolicy.normalize(rawUrl) ?: throw BadAddress()
+        fun address(raw: String) = (if (insecure && UrlPolicy.isWeb(raw.trim())) raw.trim() else UrlPolicy.normalize(raw)) ?: throw BadAddress()
+        var plain = UrlPolicy.isWeb(rawUrl.trim())
+        var url = address(rawUrl)
         repeat(6) {
-            val c = URL(url).openConnection() as HttpURLConnection
+            val c = open(url)
             try {
                 // Перенаправления проходят ту же проверку, что и исходный адрес.
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 15_000
                 c.readTimeout = 30_000
                 c.setRequestProperty("User-Agent", "AnRe/3.0")
-                val code = c.responseCode
+                val code = try { c.responseCode } catch (e: IOException) {
+                    throw if (plain && url.startsWith("https:", ignoreCase = true) && e !is UnknownHostException) Insecure() else e
+                }
                 if (code in 300..399) {
                     val next = c.getHeaderField("Location") ?: throw HttpError(code)
-                    url = UrlPolicy.normalize(FeedParser.resolve(url, next)) ?: throw BadAddress()
+                    FeedParser.resolve(url, next).let { plain = UrlPolicy.isWeb(it); url = address(it) }
                     return@repeat
                 }
                 if (code != 200) throw HttpError(code)
@@ -89,11 +101,31 @@ data class CheckReport(val books: List<Pair<Book, UpdateResult>>, val items: Lis
 class Sources(private val library: Library, private val http: Http) {
     private val dao = library.dao
 
-    suspend fun importUrl(url: String): List<ImportResult> {
+    /** [title] и [type] известны, когда книга взята из каталога. */
+    suspend fun importUrl(url: String, title: String = "", type: String = "", insecure: Boolean = false): List<ImportResult> {
         val temp = library.files.temp()
         return try {
-            val d = http.get(FicLinks.direct(url), temp, Limits.FILE)
-            library.import(temp, d.name, sourceUrl = url)
+            val d = http.get(FicLinks.direct(url), temp, Limits.FILE, insecure)
+            // Вместо недоступной книги сайты часто присылают обычную страницу: на полке ей не место.
+            if (type.isNotEmpty() && "html" !in type && "text/html" in d.type.lowercase()) throw NotABook()
+            library.import(temp, bookName(d.name, title), sourceUrl = url)
+        } finally { temp.delete() }
+    }
+
+    /** Адреса вроде /b/123/fb2 не дают имени файла: тогда называем его по каталогу. */
+    private fun bookName(name: String, title: String): String {
+        val stem = BookParser.titleFromName(name).lowercase()
+        val bare = stem in BookParser.IMPORT_EXT || stem == "book" || stem == "download" || stem.all { it.isDigit() }
+        return if (title.isBlank() || !bare) name else title.replace('/', ' ') + "." + BookParser.extension(name).ifEmpty { "txt" }
+    }
+
+    suspend fun picture(url: String, to: File) = http.get(url, to, 6L * 1024 * 1024)
+
+    suspend fun searchTemplate(url: String): String? {
+        val temp = library.files.temp()
+        return try {
+            val d = http.get(url, temp, 256L * 1024)
+            FeedParser.searchTemplate(TextDecoder.decode(temp.readBytes()), d.url)
         } finally { temp.delete() }
     }
 

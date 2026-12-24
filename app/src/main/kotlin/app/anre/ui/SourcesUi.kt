@@ -18,17 +18,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,17 +38,18 @@ import app.anre.R
 import app.anre.Route
 import app.anre.app
 import app.anre.core.BookException
-import app.anre.core.Feed
-import app.anre.core.FeedEntry
-import app.anre.core.FeedParser
 import app.anre.data.BadAddress
 import app.anre.data.HttpError
+import app.anre.data.Insecure
 import app.anre.data.NetworkDisabled
+import app.anre.data.NotABook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 fun networkMessage(c: Context, e: Exception): String = when (e) {
     is NetworkDisabled -> c.getString(R.string.network_off_hint)
+    is Insecure -> c.getString(R.string.cat_insecure)
+    is NotABook -> c.getString(R.string.not_a_book)
     is BadAddress -> c.getString(R.string.bad_address)
     is HttpError -> c.getString(R.string.http_error, e.code)
     is BookException -> c.getString(errorLabel(e.error))
@@ -129,73 +126,6 @@ fun SourcesScreen() {
     if (byLink) InputDialog(stringResource(R.string.import_link), label = "https://", confirm = stringResource(R.string.download), onDismiss = { byLink = false }) { u -> if (u.isNotBlank()) run { importMessage(context, app.sources.importUrl(u)) } }
     if (addFeed) InputDialog(stringResource(R.string.add_catalog), label = stringResource(R.string.catalog_address), confirm = stringResource(R.string.add), onDismiss = { addFeed = false }) { u -> if (u.isNotBlank()) run { app.sources.addFeed(u); null } }
 }
-
-@Composable
-fun FeedScreen(url: String, title: String) {
-    val context = LocalContext.current
-    val app = context.app
-    val nav = LocalNav.current
-    val snackbar = LocalSnackbar.current
-    val scope = rememberCoroutineScope()
-    var feed by remember { mutableStateOf<Feed?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableStateOf(0) }
-    val entries = remember { mutableStateListOf<FeedEntry>() }
-    val loading = remember { mutableStateListOf<String>() }
-    var query by remember { mutableStateOf("") }
-    var more by remember { mutableStateOf(false) }
-    LaunchedEffect(url, attempt) {
-        error = null
-        try { app.sources.feed(url).let { feed = it; entries.clear(); entries.addAll(it.entries) } } catch (e: CancellationException) { throw e } catch (e: Exception) { error = networkMessage(context, e) }
-    }
-    fun download(e: FeedEntry, link: String) {
-        if (link in loading) return
-        loading += link
-        app.scope.launch {
-            val text = try { importMessage(context, app.sources.importUrl(link)) } catch (x: CancellationException) { throw x } catch (x: Exception) { networkMessage(context, x) } finally { loading -= link }
-            snackbar.showSnackbar(text)
-        }
-    }
-    Screen(title.ifBlank { feed?.title.orEmpty() }, nav::back) { m ->
-        LazyColumn(m) {
-            feed?.search?.let { t ->
-                item {
-                    Row(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text(stringResource(R.string.search)) })
-                        Button({ nav.open(Route.Feed(FeedParser.searchUrl(t, query.trim()), query.trim())) }, enabled = query.isNotBlank()) { Text(stringResource(R.string.find)) }
-                    }
-                }
-            }
-            error?.let { item { Empty(stringResource(R.string.network_failed), it) { Button({ attempt++ }) { Text(stringResource(R.string.retry)) } } } }
-            if (feed == null && error == null) item { Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator() } }
-            items(entries) { e ->
-                val go = e.navigation
-                Column(Modifier.fillMaxWidth().clickable(enabled = go != null) { go?.let { nav.open(Route.Feed(it.url, e.title)) } }.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    Text(e.title, style = MaterialTheme.typography.titleMedium)
-                    if (e.author.isNotBlank()) Hint(e.author)
-                    if (e.summary.isNotBlank()) Text(e.summary, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                    if (go == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        e.downloads.take(3).forEach { d -> TextButton({ download(e, d.url) }, enabled = d.url !in loading) { Text(stringResource(R.string.download) + " " + typeName(d.type)) } }
-                        if (e.downloads.isEmpty()) e.page?.let { p ->
-                            TextButton({ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, p.url.toUri())) } }) { Text(stringResource(R.string.open)) }
-                            TextButton({ download(e, p.url) }, enabled = p.url !in loading) { Text(stringResource(R.string.download)) }
-                        }
-                    }
-                }
-            }
-            feed?.next?.let { n ->
-                item {
-                    TextButton({
-                        more = true
-                        scope.launch { try { app.sources.feed(n).let { feed = it; entries.addAll(it.entries) } } catch (e: CancellationException) { throw e } catch (e: Exception) { snackbar.showSnackbar(networkMessage(context, e)) } finally { more = false } }
-                    }, Modifier.fillMaxWidth(), enabled = !more) { Text(stringResource(R.string.load_more)) }
-                }
-            }
-        }
-    }
-}
-
-private fun typeName(t: String) = when { "fb2" in t || "fictionbook" in t -> "FB2"; "epub" in t -> "EPUB"; "pdf" in t -> "PDF"; "html" in t -> "HTML"; "rtf" in t -> "RTF"; "plain" in t -> "TXT"; "comicbook" in t -> "CBZ"; else -> "DOCX" }
 
 @Composable
 fun ChecksScreen() {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -139,7 +140,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
+fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { Column(Modifier.navigationBarsPadding()) { content() } }
 }
 
@@ -152,21 +153,7 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
         Panel.RECAP -> Sheet(onClose) { RecapPanel(model, notes, onClose) }
         Panel.CAST -> Sheet(onClose) { CastPanel(model, who, onClose) }
         Panel.CONTENTS -> Sheet(onClose) { Contents(model, notes, onClose) }
-        Panel.STYLE -> Sheet(onClose) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                val own = model.prefs.theme != null || model.prefs.type != null
-                SwitchRow(stringResource(R.string.only_this_book), own, stringResource(R.string.only_this_book_hint)) { on ->
-                    model.changePrefs(model.prefs.copy(theme = if (on) theme.id else null, type = if (on) s.type else null))
-                }
-                StyleEditor(
-                    themeId = theme.id, type = model.prefs.type ?: s.type,
-                    onTheme = { id -> if (own) model.changePrefs(model.prefs.copy(theme = id)) else app.update { it.copy(theme = id, night = false, schedule = false) } },
-                    onType = { t -> if (own) model.changePrefs(model.prefs.copy(type = t)) else app.update { it.copy(type = t) } },
-                )
-                SwitchRow(stringResource(R.string.apply_replacements), model.prefs.replacements) { model.changePrefs(model.prefs.copy(replacements = it)) }
-                OutlinedButton({ onPanel(Panel.CLEAN) }, Modifier.padding(20.dp)) { Text(stringResource(R.string.cleaning)) }
-            }
-        }
+        Panel.STYLE -> StylePanel(model, theme, onClose, onPanel)
         Panel.SEARCH -> Sheet(onClose) { SearchPanel(model, onClose) }
         Panel.SPEECH -> Sheet(onClose) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {

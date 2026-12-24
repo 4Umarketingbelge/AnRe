@@ -34,10 +34,13 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +64,8 @@ import app.anre.data.AppSettings
 import app.anre.data.BookStatus
 import app.anre.data.ThemeMode
 import app.anre.reader.Fonts
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 
 val Graphite = Color(0xFF111313)
 val Gold = Color(0xFFE8C988)
@@ -211,9 +216,13 @@ fun Hint(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, steps: Int = 0, onChange: (Float) -> Unit) {
-    // Пока палец на ползунке, показываем промежуточное значение, а сохраняем итоговое.
+fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, steps: Int = 0, live: Boolean = false, onChange: (Float) -> Unit) {
+    // Пока палец на ползунке, показываем промежуточное значение. Сохраняем итоговое, а при [live] — ещё и по пути.
     var drag by remember { mutableStateOf<Float?>(null) }
+    val change by rememberUpdatedState(onChange)
+    if (live) LaunchedEffect(Unit) {
+        snapshotFlow { drag }.conflate().collect { v -> if (v != null) { change(v); delay(90) } }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp)) {
         Row {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

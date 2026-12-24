@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -44,15 +45,16 @@ import androidx.compose.ui.unit.dp
 import app.anre.core.Anchor
 import app.anre.data.PageTheme
 import app.anre.data.TurnStyle
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.random.Random
 
 /** Общие действия двух режимов чтения. */
 interface ReadingView {
@@ -102,8 +104,13 @@ class PagedView(private val model: ReaderModel, private val scope: CoroutineScop
         if (this.set !== set || this.height != height || version != v) {
             this.set = set
             this.height = height
+            // Прежняя страница остаётся на экране, пока не готова новая: настройка оформления не мигает.
+            val c = model.position.chapter
+            val content = if (c in model.index.chapters.indices) model.chapter(c) else null
+            val fresh = content?.let { withContext(Dispatchers.Default) { Paginator.paginate(it, set, height) } }
             version = v
             pages.clear()
+            if (fresh != null) pages[c] = fresh
         }
         turning?.cancel()
         shift.snapTo(0f)
@@ -223,6 +230,8 @@ class PagedView(private val model: ReaderModel, private val scope: CoroutineScop
     }
 }
 
+private data class Wanted(val set: Typesetter, val height: Int, val columns: Int, val jump: Any?, val text: Any?)
+
 @Composable
 fun PagedReading(
     view: PagedView, model: ReaderModel, set: Typesetter, frame: Frame, turn: TurnStyle, theme: PageTheme, hits: Hits,
@@ -230,7 +239,9 @@ fun PagedReading(
 ) {
     view.style = turn
     view.step = frame.columns
-    LaunchedEffect(set, frame.height, frame.columns, model.jump, model.textVersion) { view.layout(set, frame.height) }
+    // Начатая вёрстка доводится до конца, а промежуточные запросы пропускаются: пока тянут ползунок, страница успевает меняться.
+    val wanted by rememberUpdatedState(Wanted(set, frame.height, frame.columns, model.jump, model.textVersion))
+    LaunchedEffect(view) { snapshotFlow { wanted }.conflate().collect { view.layout(it.set, it.height) } }
 
     @Composable
     fun Sheet(at: Pair<Int, Int>?, modifier: Modifier) {

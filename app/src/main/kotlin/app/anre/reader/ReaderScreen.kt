@@ -238,7 +238,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
             TapAction.NONE -> {}
             TapAction.NEXT -> view.turn(1)
             TapAction.PREVIOUS -> view.turn(-1)
-            TapAction.MENU -> chrome = !chrome
+            TapAction.MENU -> if (panel == Panel.STYLE) panel = Panel.NONE else chrome = !chrome
             TapAction.BOOKMARK -> model.bookmark(notes)
             TapAction.CONTENTS -> panel = Panel.CONTENTS
             TapAction.SPEAK -> if (speaking != null) TtsService.toggle(context) else TtsService.play(context, model.book.id, model.position)
@@ -264,6 +264,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     }
     BackHandler {
         when {
+            panel == Panel.STYLE -> panel = Panel.NONE
             selection != null -> selection = null
             locked -> locked = false
             chrome -> chrome = false
@@ -448,7 +449,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
                 onWho = { who = it; selection = null; panel = Panel.CAST }, onEdit = { editing = it }, onSpeak = { TtsService.play(context, model.book.id, Anchor(sel.block.chapter, sel.block.index, sel.rawStart)); selection = null },
             )
         }
-        if (speaking != null && !chrome && selection == null) SpeechBar(speaking, Modifier.align(Alignment.BottomCenter))
+        if (speaking != null && !chrome && selection == null && panel != Panel.STYLE) SpeechBar(speaking, Modifier.align(Alignment.BottomCenter))
     }
 
     Panels(panel, model, notes, theme, who, onClose = { panel = Panel.NONE }, onPanel = { panel = it })

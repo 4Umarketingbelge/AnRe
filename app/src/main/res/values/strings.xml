@@ -71,6 +71,11 @@
     <string name="calendar">Calendar</string>
     <string name="cancel">Cancel</string>
     <string name="case_sensitive">Match case</string>
+    <string name="cat_formats_unknown">AnRe cannot open these formats yet: %1$s</string>
+    <string name="cat_insecure">The site offers this only without encryption: on someone else’s network it could be seen or replaced</string>
+    <string name="cat_insecure_go">Download anyway</string>
+    <string name="cat_on_shelf">On your shelf</string>
+    <string name="cat_on_site">Open on the site</string>
     <string name="catalog_address">OPDS, RSS or Calibre address</string>
     <string name="catalogs">Feeds and catalogues</string>
     <string name="change_cover">Change cover</string>
@@ -230,7 +235,6 @@
     <string name="library_title">Library</string>
     <string name="licenses">Fonts Literata and PT Serif, SIL Open Font License 1.1</string>
     <string name="line_height">Line spacing</string>
-    <string name="load_more">Load more</string>
     <string name="lock_hint">Fingerprint, face or device PIN on opening</string>
     <string name="lock_library">Lock the library</string>
     <string name="lock_touch">Lock touch</string>
@@ -297,6 +301,7 @@
     <string name="no_fandom">No fandom: %1$d</string>
     <string name="no_notes">No notes here yet</string>
     <string name="no_source">No link. Add one by editing the card to check for new chapters.</string>
+    <string name="not_a_book">The site sent a web page instead of the book. The book may be unavailable or need sign-in</string>
     <string name="not_imported">Not imported: %1$d</string>
     <string name="note_detached">Paragraph removed in the new edition</string>
     <string name="note_missing">The footnote text is missing from the file</string>
@@ -358,6 +363,7 @@
     <string name="recap_title">Where we left off</string>
     <string name="recognize">Recognise fandoms</string>
     <string name="recognizing">Reading books: %1$d of %2$d</string>
+    <string name="refresh">Refresh</string>
     <string name="remark">Remark</string>
     <string name="remark_fact">Fact</string>
     <string name="remark_logic">Logic</string>
@@ -464,6 +470,8 @@
     <string name="status_rereading">Rereading</string>
     <string name="status_waiting">Waiting for more</string>
     <string name="stop">Stop</string>
+    <string name="style_sample">Snow fell all evening, and the road to the lighthouse vanished. The keeper lit the lamp and listened for a long time as the wind sorted through the boards of the pier.</string>
+    <string name="style_sample_2">On the third day a strange sail appeared from behind the cape. No one expected guests in such weather, but the kettle went on all the same.</string>
     <string name="subscribe">Subscribe</string>
     <string name="subscribed">Subscribed</string>
     <string name="swipe_brightness">Swipe left edge: brightness</string>

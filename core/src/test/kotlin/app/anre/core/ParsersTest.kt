@@ -151,10 +151,12 @@ class ParsersTest {
     @Test fun resolvesPathsInsideArchive() {
         assertEquals("OPS/i/a b.png", resolvePath("OPS/t/c.xhtml", "../i/a%20b.png"))
         assertEquals("etc/x#f", resolvePath("a.html", "../../etc/x#f"))
-        assertNull(UrlPolicy.normalize("http://example.org/a"))
+        assertEquals("https://example.org/a?b=%D0%B0", UrlPolicy.normalize("http://example.org/a?b=%D0%B0"))
+        assertEquals("https://files.example.org/x", UrlPolicy.normalize("http://files.example.org:443/x"))
+        assertNull(UrlPolicy.normalize("http://example.org:8080/a"))
         assertEquals("http://192.168.1.5:8080/opds", UrlPolicy.normalize("http://192.168.1.5:8080/opds"))
         assertEquals("https://example.org", UrlPolicy.normalize("example.org"))
         assertNull(UrlPolicy.normalize("file:///etc/passwd"))
-        assertNull(UrlPolicy.normalize("http://10.evil.com"))
+        assertEquals("https://10.evil.com", UrlPolicy.normalize("http://10.evil.com"))
     }
 }

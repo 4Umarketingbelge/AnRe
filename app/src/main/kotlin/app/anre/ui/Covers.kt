@@ -74,6 +74,21 @@ fun Cover(book: Book, modifier: Modifier = Modifier, badges: Boolean = false) {
     }
 }
 
+/** Обложка книги, которой ещё нет на полке: загружается из каталога, а пока её нет — рисуется. */
+@Composable
+fun NetCover(url: String?, title: String, modifier: Modifier = Modifier) {
+    val app = LocalContext.current.app
+    val bitmap by produceState(url?.let(covers::get), url) {
+        value = url?.let { u ->
+            covers.get(u) ?: app.catalog.cover(u)?.let { f -> withContext(Dispatchers.IO) { runCatching { BookFiles.decode(f, 360) }.getOrNull() } }?.also { covers.put(u, it) }
+        }
+    }
+    Box(modifier.aspectRatio(0.685f).clip(RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 8.dp, bottomEnd = 8.dp))) {
+        val b = bitmap
+        if (b == null) DrawnCover(title) else Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
 @Composable
 private fun BoxScope.Badges(book: Book) {
     if (book.favorite) Surface(Modifier.align(Alignment.TopStart).padding(6.dp).size(26.dp), CircleShape, color = Dim) {

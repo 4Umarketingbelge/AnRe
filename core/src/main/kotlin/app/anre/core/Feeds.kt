@@ -17,52 +17,85 @@ data class FeedEntry(
     val summary: String,
     val updated: Long?,
     val links: List<FeedLink>,
+    val genres: List<String> = emptyList(),
 ) {
-    val navigation: FeedLink? get() = links.firstOrNull { ("opds-catalog" in it.type || "atom+xml" in it.type) && "acquisition" !in it.rel && it.rel != "self" }
+    /** Всё, что каталог предлагает скачать, даже в форматах, которых читалка не знает. */
+    val offers: List<FeedLink> get() = links.filter { "acquisition" in it.rel }
+    val isBook: Boolean get() = offers.isNotEmpty()
+
+    private val catalogs get() = links.filter { "atom+xml" in it.type && "acquisition" !in it.rel && it.rel != "self" && it.rel != "search" }
+
+    /**
+     * Куда ведёт раздел каталога. У книги такого перехода нет: её ссылки на автора и серию — это [related],
+     * иначе нажатие на книгу уводило бы на страницу автора.
+     */
+    val navigation: FeedLink? get() = if (isBook) null else catalogs.firstOrNull { it.rel != "related" } ?: catalogs.firstOrNull()
+
+    /** Соседние полки книги: другие книги автора, серия. */
+    val related: List<FeedLink> get() = if (isBook) catalogs.filter { it.title.isNotBlank() }.distinctBy { it.url } else emptyList()
     val page: FeedLink? get() = links.firstOrNull { "html" in it.type || it.type.isEmpty() }
     val cover: FeedLink? get() = links.firstOrNull { "thumbnail" in it.rel } ?: links.firstOrNull { "/image" in it.rel || "cover" in it.rel }
 
     /** Файлы, которые читалка умеет открыть; удобные для перевёрстки форматы первыми. */
-    val downloads: List<FeedLink> get() = links.filter { "acquisition" in it.rel && "buy" !in it.rel && "borrow" !in it.rel && rank(it.type) < 99 }.sortedBy { rank(it.type) }
+    val downloads: List<FeedLink> get() = links.filter { "acquisition" in it.rel && "buy" !in it.rel && "borrow" !in it.rel && "audio" !in it.type && rank(it.type) < 99 }.sortedBy { rank(it.type) }
 
     private fun rank(t: String) = ORDER.indexOfFirst { it in t }.let { if (it < 0) 99 else it }
 
     private companion object {
-        val ORDER = listOf("fb2", "epub", "fictionbook", "officedocument.wordprocessing", "rtf", "text/html", "text/plain", "comicbook+zip", "pdf")
+        val ORDER = listOf("fb2", "epub", "fictionbook", "officedocument.wordprocessing", "docx", "rtf", "html", "txt", "text/plain", "comicbook+zip", "pdf")
     }
 }
 
-data class Feed(val title: String, val entries: List<FeedEntry>, val next: String?, val search: String?, val isOpds: Boolean)
+data class Feed(val title: String, val entries: List<FeedEntry>, val next: String?, val search: String?, val isOpds: Boolean, val searchInfo: String? = null)
 
 object FeedParser {
     fun parse(xml: String, baseUrl: String): Feed {
         val doc = parseXml(xml)
-        val root = doc.children().firstOrNull { it.local() in setOf("feed", "rss", "rdf") }
+        val root = doc.children().firstOrNull { it.local() in setOf("feed", "rss", "rdf", "entry") }
             ?: throw BookException(BookError.UNSUPPORTED, "not a feed")
-        return if (root.local() == "feed") atom(root, baseUrl) else rss(root, baseUrl)
+        return if (root.local() == "feed" || root.local() == "entry") atom(root, baseUrl) else rss(root, baseUrl)
     }
 
     private fun atom(root: Element, base: String): Feed {
         fun links(e: Element) = e.childrenNamed("link").filter { it.attr("href").isNotEmpty() }
             .map { FeedLink(resolve(base, it.attr("href")), it.attr("type"), it.attr("rel"), it.attr("title")) }
-        val own = links(root)
-        val entries = root.childrenNamed("entry").map { e ->
+        // Каталог может отдать описание одной книги отдельным документом.
+        val single = root.local() == "entry"
+        val own = if (single) emptyList() else links(root)
+        val entries = (if (single) listOf(root) else root.childrenNamed("entry")).map { e ->
             val body = e.child("summary") ?: e.child("content")
             FeedEntry(
                 id = e.child("id")?.text()?.ifEmpty { null } ?: links(e).firstOrNull()?.url ?: e.child("title")?.text().orEmpty(),
                 title = e.child("title")?.text().orEmpty(),
                 author = e.childrenNamed("author").mapNotNull { it.child("name")?.text() }.joinToString(", "),
-                summary = Jsoup.parse(body?.wholeText().orEmpty()).text(),
+                summary = plain(body),
                 updated = (e.child("updated") ?: e.child("published"))?.text()?.let(::date),
                 links = links(e),
+                genres = e.childrenNamed("category").map { it.attr("label").ifBlank { it.attr("term") }.trim() }.filter { it.isNotEmpty() && "://" !in it }.distinct(),
             )
         }
         return Feed(
             root.child("title")?.text().orEmpty(), entries, own.firstOrNull { it.rel == "next" }?.url,
             own.firstOrNull { it.rel == "search" && "{searchTerms}" in it.url }?.url,
             isOpds = (own + entries.flatMap { it.links }).any { "opds" in it.type || "opds-spec" in it.rel },
+            searchInfo = own.firstOrNull { it.rel == "search" && "opensearchdescription" in it.type }?.url,
         )
     }
+
+    /** Описание без разметки, но с сохранёнными строками. */
+    private fun plain(e: Element?): String {
+        if (e == null) return ""
+        // Разметка бывает и вложенной (type="xhtml"), и спрятанной в текст (type="html").
+        val doc = Jsoup.parse(if (e.childrenSize() > 0) e.html() else e.wholeText())
+        doc.select("br, p, div, li").forEach { it.before("\uE000"); it.after("\uE000") }
+        return doc.text().split('\uE000').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+    }
+
+    /** Шаблон поиска из описания OpenSearch, на которое ссылается каталог. */
+    fun searchTemplate(xml: String, baseUrl: String): String? =
+        parseXml(xml).allNamed("url").filter { "{searchTerms}" in it.attr("template") }
+            .let { l -> l.firstOrNull { "atom+xml" in it.attr("type") } ?: l.firstOrNull { "html" !in it.attr("type") } }
+            ?.let { resolve(baseUrl, it.attr("template")) }
 
     private fun rss(root: Element, base: String): Feed {
         val channel = root.child("channel") ?: root
@@ -85,8 +118,10 @@ object FeedParser {
         template.replace("{searchTerms}", java.net.URLEncoder.encode(query, "UTF-8")).replace(Regex("""\{[^}]*\?}"""), "")
 
     fun resolve(base: String, href: String): String =
-        runCatching { URI(base).resolve(href.trim().replace(" ", "%20").replace("{", "%7B").replace("}", "%7D")).toString() }
+        runCatching { URI(base).resolve(href.trim().replace(ILLEGAL) { "%%%02X".format(it.value[0].code) }).toString() }
             .getOrDefault(href).replace("%7B", "{").replace("%7D", "}")
+
+    private val ILLEGAL = Regex("""[ {}|\[\]"<>^`\\]""")
 
     private fun date(s: String): Long? =
         runCatching { OffsetDateTime.parse(s.trim()).toInstant().toEpochMilli() }.getOrNull()
@@ -102,10 +137,17 @@ object UrlPolicy {
         val host = uri.host ?: return null
         return when (uri.scheme.lowercase()) {
             "https" -> url
-            "http" -> if (isLocal(host)) url else null
+            // Обычный сайт по http просим по https; если он так не умеет, решает читатель.
+            "http" -> if (isLocal(host)) url else secure(uri)
             else -> null
         }
     }
+
+    fun isWeb(url: String): Boolean = runCatching { URI(url).let { it.scheme.lowercase() == "http" && it.host != null } }.getOrDefault(false)
+
+    private fun secure(uri: URI): String? =
+        if (uri.port !in setOf(-1, 80, 443)) null
+        else "https://" + uri.host + (uri.rawPath ?: "") + (uri.rawQuery?.let { "?$it" } ?: "")
 
     fun isLocal(host: String): Boolean {
         val h = host.lowercase().trim('[', ']')
