@@ -166,5 +166,10 @@ class BulkTest {
         val json = """{"tag_name":"v3","body":"Что нового","assets":[{"name":"AnRe-3.0.0-alpha04-30105.apk","size":1,"browser_download_url":"https://github.com/x/y/releases/download/v3/AnRe-3.0.0-alpha04-30105.apk"},{"name":"notes.txt","browser_download_url":"https://github.com/n"}]}"""
         assertEquals(AppRelease("AnRe-3.0.0-alpha04-30105.apk", 30105, "https://github.com/x/y/releases/download/v3/AnRe-3.0.0-alpha04-30105.apk", "Что нового"), Releases.newest(json, 30104))
         assertNull(Releases.newest(json, 30105))
+        // В списке вместе с пробными берём самую новую, в каком бы порядке их ни прислали.
+        val trial = json.replace("30105", "30107")
+        assertEquals(30107, Releases.newestOf("[$json,$trial]", 30104)!!.build)
+        assertNull(Releases.newestOf("[$json,$trial]", 30107))
+        assertNull(Releases.newestOf("[]", 1))
     }
 }

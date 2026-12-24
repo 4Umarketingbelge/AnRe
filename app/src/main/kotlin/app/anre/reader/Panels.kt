@@ -1,5 +1,8 @@
 package app.anre.reader
 
+import app.anre.ui.ActionRow
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Forest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -152,7 +155,7 @@ fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme, who: String?, previous: Book?, onClose: () -> Unit, onPanel: (Panel) -> Unit) {
+fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme, who: String?, previous: Book?, recorded: Boolean, onClose: () -> Unit, onPanel: (Panel) -> Unit) {
     val app = LocalContext.current.app
     val s = LocalSettings.current
     when (panel) {
@@ -162,6 +165,16 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
         Panel.LISTEN -> Sheet(onClose) { ListenPanel(model, onClose) }
         Panel.PAIR -> PairPanel(model, onClose)
         Panel.SOUND -> Sheet(onClose) { Column(Modifier.verticalScroll(rememberScrollState())) { SoundPanel() } }
+        Panel.MORE -> Sheet(onClose) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+                ActionRow(stringResource(R.string.pair_title), stringResource(R.string.more_pair), Icons.Default.Translate) { onPanel(Panel.PAIR) }
+                ActionRow(stringResource(R.string.sounds), stringResource(R.string.more_sounds), Icons.Default.Forest) { onPanel(Panel.SOUND) }
+                if (recorded) ActionRow(stringResource(R.string.listen_record), stringResource(R.string.more_listen), Icons.Default.Headphones) { onPanel(Panel.LISTEN) }
+                ActionRow(stringResource(R.string.recap_title), stringResource(R.string.more_recap), Icons.Default.History) { onPanel(Panel.RECAP) }
+                if (previous != null) ActionRow(stringResource(R.string.before_title), stringResource(R.string.more_before), Icons.Default.SkipPrevious) { onPanel(Panel.BEFORE) }
+                ActionRow(stringResource(R.string.author_mode), stringResource(R.string.more_author), Icons.Default.EditNote) { onPanel(Panel.AUTHOR) }
+            }
+        }
         Panel.CAST -> Sheet(onClose) { CastPanel(model, who, onClose) }
         Panel.CONTENTS -> Sheet(onClose) { Contents(model, notes, onClose) }
         Panel.STYLE -> StylePanel(model, theme, onClose, onPanel)

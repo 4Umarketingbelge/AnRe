@@ -1,5 +1,15 @@
 package app.anre.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -175,9 +185,31 @@ fun IconAction(icon: ImageVector, label: Int, modifier: Modifier = Modifier, ena
     }
 }
 
+/** Название настройки, которую искали: её строка прокручивается на экран и подсвечивается. */
+val LocalFound = compositionLocalOf<String?> { null }
+
+@Composable
+fun Modifier.found(title: String): Modifier {
+    if (LocalFound.current != title) return this
+    val place = remember { BringIntoViewRequester() }
+    var done by rememberSaveable { mutableStateOf(false) }
+    // Прокрутить можно только то, что уже стоит на своём месте.
+    LaunchedEffect(Unit) { if (!done) { delay(150); place.bringIntoView(); done = true } }
+    return bringIntoViewRequester(place).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+}
+
+/** Кнопка с короткой подписью. Экранный диктор читает полное название [label]. */
+@Composable
+fun CaptionAction(icon: ImageVector, label: Int, caption: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(vertical = 6.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
+        Icon(icon, stringResource(label))
+        Text(stringResource(caption), Modifier.clearAndSetSemantics {}, fontSize = 11.sp, letterSpacing = 0.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 fun Section(title: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().found(title).padding(start = 20.dp, end = 12.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         action()
     }
@@ -186,7 +218,7 @@ fun Section(title: String, modifier: Modifier = Modifier, action: @Composable ()
 @Composable
 fun SwitchRow(title: String, checked: Boolean, hint: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().found(title).clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.weight(1f)) {
@@ -200,7 +232,7 @@ fun SwitchRow(title: String, checked: Boolean, hint: String? = null, enabled: Bo
 @Composable
 fun ActionRow(title: String, hint: String? = null, icon: ImageVector? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().found(title).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (icon != null) Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
@@ -210,6 +242,10 @@ fun ActionRow(title: String, hint: String? = null, icon: ImageVector? = null, on
         }
     }
 }
+
+/** Подпись над выбором из нескольких вариантов. */
+@Composable
+fun Caption(text: String) = Hint(text, Modifier.fillMaxWidth().found(text).padding(horizontal = 20.dp, vertical = 4.dp))
 
 @Composable
 fun Hint(text: String, modifier: Modifier = Modifier) =
@@ -223,7 +259,7 @@ fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float
     if (live) LaunchedEffect(Unit) {
         snapshotFlow { drag }.conflate().collect { v -> if (v != null) { change(v); delay(90) } }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp)) {
+    Column(Modifier.fillMaxWidth().found(title).padding(horizontal = 20.dp, vertical = 2.dp)) {
         Row {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(shown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)

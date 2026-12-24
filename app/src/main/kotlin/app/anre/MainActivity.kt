@@ -82,6 +82,8 @@ import app.anre.ui.NotesScreen
 import app.anre.ui.RulesScreen
 import app.anre.ui.Rune
 import app.anre.ui.SeriesScreen
+import app.anre.ui.SettingsPart
+import app.anre.ui.SettingsPartScreen
 import app.anre.ui.SettingsScreen
 import app.anre.ui.SourcesScreen
 import app.anre.ui.StatsScreen
@@ -127,6 +129,8 @@ sealed interface Route {
     @Serializable data object Checks : Route
     @Serializable data object Year : Route
     @Serializable data object Fandoms : Route
+    /** [find] — настройка, к которой надо прокрутить. */
+    @Serializable data class Settings(val part: SettingsPart, val find: String = "") : Route
 }
 
 class Nav(initial: List<Route> = listOf(Route.Tab(0))) {
@@ -151,6 +155,7 @@ class Nav(initial: List<Route> = listOf(Route.Tab(0))) {
     fun tab(i: Int) { stack.clear(); stack += Route.Tab(i) }
     /** Отбор, с которым полка откроется после перехода с главной. */
     var wanted by mutableStateOf<LibraryFilter?>(null)
+    fun settings(part: SettingsPart) { tab(4); open(Route.Settings(part)) }
     fun library(f: LibraryFilter) { wanted = f; tab(1) }
 
     companion object {
@@ -321,6 +326,7 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
                     Route.Checks -> ChecksScreen()
                     Route.Year -> YearScreen()
                     Route.Fandoms -> FandomsScreen()
+                    is Route.Settings -> SettingsPartScreen(top.part, top.find)
                     is Route.Read, is Route.Pair -> {}
                 }
             }
@@ -351,7 +357,7 @@ private suspend fun openIntent(context: Context, i: Intent, nav: Nav, snackbar: 
     val app = context.app
     MainActivity.bookId(i)?.let { id -> if (app.dao.book(id) != null) nav.read(id); return }
     MainActivity.listenId(i)?.let { id -> if (app.dao.audioItem(id) != null && nav.top != Route.Listen(id)) nav.open(Route.Listen(id)); return }
-    if (i.action == MainActivity.UPDATE) { nav.tab(4); return }
+    if (i.action == MainActivity.UPDATE) { nav.settings(SettingsPart.UPDATES); return }
     if (MainActivity.isContinue(i)) { app.dao.lastOpened()?.let { nav.read(it.id) }; return }
     val results: List<ImportResult> = when (i.action) {
         Intent.ACTION_VIEW -> i.data?.let { app.library.import(it) }

@@ -144,13 +144,17 @@ class CloudTest : UiTest() {
     @Test fun newVersionComesFromProjectPage() = runBlocking<Unit> {
         val updater = Updater(app, http)
         // Пока проект закрыт, GitHub отвечает, что его нет.
-        assertTrue(assertFailsWith<UpdateRejected> { updater.check("") }.closed)
+        assertTrue(assertFailsWith<UpdateRejected> { updater.check("", false) }.closed)
         fun release(build: Int) { site["https://api.github.com/repos/4Umarketingbelge/AnRe/releases/latest"] = Reply("""{"body":"Новое","assets":[{"name":"AnRe-3.0.0-$build.apk","browser_download_url":"https://github.com/a.apk"}]}""".toByteArray(), "application/json") }
         release(BuildConfig.VERSION_CODE)
-        assertNull(updater.check(""))
+        assertNull(updater.check("", false))
         release(BuildConfig.VERSION_CODE + 1)
-        val found = updater.check("")!!
+        val found = updater.check("", false)!!
         assertEquals("Новое", found.notes)
+        // Пробная версия видна только тем, кто её попросил.
+        site["https://api.github.com/repos/4Umarketingbelge/AnRe/releases?per_page=10"] = Reply("""[{"prerelease":true,"body":"Проба","assets":[{"name":"AnRe-3.0.0-${BuildConfig.VERSION_CODE + 2}.apk","browser_download_url":"https://github.com/b.apk"}]}]""".toByteArray(), "application/json")
+        assertEquals("Проба", updater.check("", true)!!.notes)
+        assertEquals("Новое", updater.check("", false)!!.notes)
         // Подменённый файл не ставится.
         site["https://github.com/a.apk"] = Reply("не приложение".toByteArray())
         assertTrue(!assertFailsWith<UpdateRejected> { updater.download(found) }.closed)
@@ -167,7 +171,7 @@ class CloudTest : UiTest() {
         settings { it.copy(network = true, clouds = listOf(CloudFolder(link, "Мои книги"))) }
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Опции")
-            rule.onNodeWithText("Опции").performClick(); await("Оформление")
+            rule.onNodeWithText("Опции").performClick(); await("Книги и папки"); rule.onNodeWithText("Книги и папки").performClick(); await("Мои книги")
             seek("Распознавать фандом"); shot("54-cloud-options")
         }
         runBlocking { assertEquals("Мои книги", app.settings.data.first().clouds.single().title) }

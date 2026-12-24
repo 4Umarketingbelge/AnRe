@@ -1,5 +1,6 @@
 package app.anre
 
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
@@ -19,7 +20,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import app.anre.data.AppSettings
@@ -38,12 +41,19 @@ import app.anre.ui.DuplicatesScreen
 import app.anre.ui.FandomsScreen
 import app.anre.ui.NotesScreen
 import app.anre.ui.RulesScreen
+import app.anre.ui.OPTIONS
 import app.anre.ui.SeriesScreen
+import app.anre.ui.SettingsPart
+import app.anre.ui.SettingsPartScreen
 import app.anre.ui.YearScreen
+import app.anre.ui.findOptions
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Проходит основные экраны так, как это делает читатель. */
 class ScreensTest : UiTest() {
@@ -110,12 +120,12 @@ class ScreensTest : UiTest() {
         ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { scenario ->
             for ((name, button, text) in listOf(
                 Triple("30-style", "Оформление", "Кегль"), Triple("31-search", "Поиск", "Поиск по книге"), Triple("32-speech", "Чтение вслух", "Слушать отсюда"),
-                Triple("33-author", "Авторский режим", "Авторских листов"), Triple("34-auto", "Автопрокрутка", "Скорость"),
+                Triple("33-more", "Ещё", "Авторский режим"), Triple("34-auto", "Автопрокрутка", "Скорость"),
             )) {
                 await("Абзац 3.6.")
                 rule.onAllNodes(isRoot()).onFirst().performTouchInput { down(Offset(width * 0.5f, height * 0.5f)); up() }
                 rule.mainClock.advanceTimeBy(1000)
-                awaitButton(button)
+                awaitButton(button); if (name == "30-style") shot("29-buttons")
                 rule.onNodeWithContentDescription(button).performClick()
                 try { await(text) } catch (e: Throwable) { throw AssertionError("$name: нет «$text»", e) }
                 shot(name)
@@ -124,6 +134,7 @@ class ScreensTest : UiTest() {
                     await("Глава 1 ·")
                     shot("31-search-found")
                 }
+                if (name == "33-more") { rule.onNodeWithText("Авторский режим").performScrollTo().performClick(); await("Авторских листов"); shot("33-author") }
                 scenario.recreate()
             }
         }
@@ -203,6 +214,65 @@ class ScreensTest : UiTest() {
             await("Books"); await("Options"); shot("15-english")
             rule.onNodeWithText("Options").performClick()
             seek("Developer: Andrei Pilinoha"); shot("16-developer")
+        }
+    }
+
+    /** Поиск находит настройку по обиходному слову, а раздел открывается прокрученным к ней. */
+    @Test fun searchFindsAnOption() {
+        shelf()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("Опции")
+            rule.onNodeWithText("Опции").performClick(); await("Найти настройку")
+            rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("цель книги"); await("Приватность и статистика"); shot("18-options-search")
+            rule.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("ффф"); await("Ничего не найдено")
+            rule.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("строка сост"); await("Чтение")
+            rule.onAllNodesWithText("Чтение", useUnmergedTree = true).onFirst().performClick(); rule.waitForIdle()
+            rule.mainClock.advanceTimeBy(1500); rule.waitForIdle(); shot("19-option-found")
+        }
+    }
+
+    /** Каждая строка указателя действительно есть в своём разделе. */
+    @Test fun everyOptionIsWhereSearchPoints() {
+        var part by mutableStateOf(SettingsPart.LOOK)
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { AnreTheme(AppSettings()) { Surface { key(part) { SettingsPartScreen(part) } } } } }
+            for (p in SettingsPart.entries) {
+                rule.runOnUiThread { part = p }
+                await(app.getString(p.title)); shot("40-part-${p.name.lowercase()}")
+                for (o in OPTIONS.filter { it.part == p }) o.target?.let { t ->
+                    val name = app.getString(t)
+                    assertTrue(rule.onAllNodesWithText(name, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(), "$p: нет строки «$name»")
+                }
+            }
+        }
+        fun find(q: String) = findOptions(q) { app.getString(it) }.map { it.title }
+        assertTrue(R.string.font in find("шрифты")); assertEquals(R.string.auto_backup, find("автоматическая копия").first()); assertTrue(find(" ").isEmpty())
+    }
+
+    /** Копию предлагаем один раз, и отказ запоминается. */
+    @Test fun homeOffersBackupOnce() {
+        val b = shelf()
+        importBook(fb2("Пятая книга", chapters = 2), "5.fb2")
+        runBlocking { app.library.edit(b.id) { it.copy(openedAt = 1) } }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("Сохранить библиотеку от потери?"); shot("17-backup-offer")
+            rule.onNodeWithText("Не нужно").performClick()
+            rule.waitUntil(10_000) { !shown("Сохранить библиотеку от потери?") }
+        }
+        eventually("отказ записан") { runBlocking { app.settings.data.first().backupAsked } }
+    }
+
+    @Test fun donateRowOpensAuthorPage() {
+        shelf()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("Опции")
+            rule.onNodeWithText("Опции").performClick()
+            seek("Поблагодарить автора"); shot("16-donate")
+            rule.onNodeWithText("Поблагодарить автора").performClick()
+            rule.waitForIdle()
+            val i = shadowOf(app).nextStartedActivity
+            assertEquals(Intent.ACTION_VIEW, i.action)
+            assertEquals("https://boosty.to/pilangard/donate", i.dataString)
         }
     }
 
