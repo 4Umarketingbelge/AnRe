@@ -163,6 +163,8 @@ data class AppSettings(
     /** Циклы, которые читаются подряд, как одна книга. */
     val joined: Set<String> = emptySet(),
     val folders: List<String> = emptyList(),
+    /** Книги, вложенные в приложение, уже побывали на полке. */
+    val giftsAdded: Boolean = false,
     /** Переносить найденные в папках книги в библиотеку, не дожидаясь первого открытия. */
     val keepCopies: Boolean = true,
     /** Узнавать фандом, пейринг, рейтинг и статус фанфиков при добавлении. */
