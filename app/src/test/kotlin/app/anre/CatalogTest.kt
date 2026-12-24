@@ -295,7 +295,7 @@ class CatalogTest : UiTest() {
     /** В настройках вне книги над ползунками стоит образец страницы. */
     @Test fun settingsShowSamplePage() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            await("Опции"); tap("Опции")
+            await("Опции"); tap("Опции"); await("Оформление"); tap("Оформление")
             seek("Оформление страницы"); bringUp("Оформление страницы")
             tap("Оформление страницы")
             await("Глава первая"); await("Снег шёл весь вечер"); shot("55-style-sample")

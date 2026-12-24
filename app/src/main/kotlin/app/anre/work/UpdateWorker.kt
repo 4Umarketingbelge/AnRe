@@ -35,7 +35,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val s = app.settings.data.first()
         if (!s.autoUpdate) return Result.success()
         try {
-            val found = app.updater.check(s.updateFolder) ?: return Result.success()
+            val found = app.updater.check(s.updateFolder, s.betaUpdates) ?: return Result.success()
             val apk = app.updater.download(found)
             // Установка закрывает приложение: посреди чтения или озвучки только предупреждаем.
             if (inUse() || !app.updater.allowed()) notify(applicationContext, found.name) else app.updater.install(apk)

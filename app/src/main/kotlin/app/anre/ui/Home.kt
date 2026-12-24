@@ -144,7 +144,7 @@ fun HomeScreen() {
                 item { Current(b, wpm) }
             }
             if (s.backupFolder.isNotEmpty() && s.backupFailed) item {
-                ActionRow(stringResource(R.string.auto_backup_failed), stringResource(R.string.auto_backup_failed_hint), Icons.Default.Warning) { nav.tab(4) }
+                ActionRow(stringResource(R.string.auto_backup_failed), stringResource(R.string.auto_backup_failed_hint), Icons.Default.Warning) { nav.settings(SettingsPart.BACKUP) }
             }
             item { Counts(books) }
             item {
@@ -152,6 +152,7 @@ fun HomeScreen() {
                     Icon(Icons.Default.AutoAwesome, null, Modifier.padding(end = 8.dp)); Text(stringResource(R.string.what_to_read))
                 }
             }
+            if (s.backupFolder.isEmpty() && !s.backupAsked && books.size >= OFFER_BACKUP_FROM && books.any { it.openedAt != null }) item { BackupOffer() }
             item { ScanBar() }
             for (block in s.homeBlocks.filter { it !in s.hiddenHome }) when (block) {
                 HomeBlock.FOR_YOU -> shelf(R.string.home_for_you, forYou.map { it.first }, null, { b -> forYou.first { it.first.id == b.id }.second.let { s -> stringResource(reasonLabel(s.field), if (s.field == TasteField.AUTHOR) s.because else s.value, s.because) } }) { nav.open(Route.Card(it.id)) }
@@ -199,6 +200,26 @@ fun HomeScreen() {
                 fun move(d: Int) = app.update { st -> st.copy(home = st.homeBlocks.toMutableList().apply { val from = indexOf(b); add((from + d).coerceIn(0, lastIndex), removeAt(from)) }) }
                 IconAction(Icons.Default.ArrowUpward, R.string.move_up, enabled = i > 0) { move(-1) }
                 IconAction(Icons.Default.ArrowDownward, R.string.move_down, enabled = i < s.homeBlocks.lastIndex) { move(1) }
+            }
+        }
+    }
+}
+
+/** С такого числа книг библиотеку уже жалко потерять. */
+private const val OFFER_BACKUP_FROM = 5
+
+/** Копия выключена, пока не выбрана папка, а узнать о ней больше неоткуда. Отказ запоминается навсегда. */
+@Composable
+private fun BackupOffer() {
+    val app = LocalContext.current.app
+    val pick = rememberBackupFolder { app.scope.launch { app.backup.auto() } }
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), RoundedCornerShape(18.dp), MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 6.dp), Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.backup_offer), style = MaterialTheme.typography.titleMedium)
+            Hint(stringResource(R.string.backup_offer_hint))
+            Row(Modifier.fillMaxWidth(), Arrangement.End) {
+                TextButton({ app.update { it.copy(backupAsked = true) } }) { Text(stringResource(R.string.not_now)) }
+                TextButton({ pick(null) }) { Text(stringResource(R.string.choose_folder)) }
             }
         }
     }

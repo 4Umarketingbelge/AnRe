@@ -65,7 +65,7 @@ fun UpdateSettings() {
         app.scope.launch {
             try {
                 state = context.getString(R.string.update_checking)
-                val found = app.updater.check(s.updateFolder)
+                val found = app.updater.check(s.updateFolder, s.betaUpdates)
                 if (found == null) state = context.getString(R.string.update_none)
                 else {
                     state = context.getString(R.string.update_loading, found.name) + if (found.notes.isEmpty()) "" else "\n\n" + found.notes
@@ -84,12 +84,12 @@ fun UpdateSettings() {
         }
     }
 
-    Section(stringResource(R.string.updates_title))
     Hint(stringResource(R.string.updates_hint, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), Modifier.padding(horizontal = 20.dp))
     SwitchRow(stringResource(R.string.auto_update), s.autoUpdate, stringResource(R.string.auto_update_hint)) { on ->
         app.update { it.copy(autoUpdate = on) }
         if (on && !app.updater.allowed()) state = context.getString(R.string.update_allow)
     }
+    SwitchRow(stringResource(R.string.beta_updates), s.betaUpdates, stringResource(R.string.beta_updates_hint), enabled = s.updateFolder.isBlank()) { on -> app.update { it.copy(betaUpdates = on) } }
     ActionRow(stringResource(R.string.update_folder), s.updateFolder.ifBlank { stringResource(R.string.update_folder_none) }) { linking = true }
     OutlinedButton(::check, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), enabled = !busy) { Text(stringResource(R.string.update_check)) }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))

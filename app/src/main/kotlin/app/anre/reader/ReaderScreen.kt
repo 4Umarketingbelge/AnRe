@@ -1,5 +1,7 @@
 package app.anre.reader
 
+import app.anre.ui.CaptionAction
+import androidx.compose.ui.graphics.vector.ImageVector
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
@@ -31,7 +33,6 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
@@ -119,9 +120,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.drawWithContent
@@ -132,7 +131,7 @@ import app.anre.tts.PlayerService
 
 val MARK_COLORS = listOf(0xFFE3BE78, 0xFFA796D0, 0xFF7DB88F, 0xFF76A9D8, 0xFFDC7F78).map(::Color)
 
-enum class Panel { NONE, RECAP, CAST, CONTENTS, STYLE, SEARCH, SPEECH, AUTO, AUTHOR, CLEAN, BEFORE, LISTEN, PAIR, SOUND }
+enum class Panel { NONE, RECAP, CAST, CONTENTS, STYLE, SEARCH, SPEECH, AUTO, AUTHOR, CLEAN, BEFORE, LISTEN, PAIR, SOUND, MORE }
 
 @Composable
 fun ReaderScreen(bookId: String, start: Anchor?, onClose: () -> Unit, onOpenBook: (String) -> Unit) {
@@ -504,18 +503,6 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
                     val marked = notes.any { it.kind == NoteKind.BOOKMARK && it.chapter == model.position.chapter && it.block == model.position.block }
                     IconAction(if (marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, R.string.bookmark) { model.bookmark(notes) }
                     IconAction(Icons.Default.Search, R.string.search) { chrome = false; panel = Panel.SEARCH }
-                    var more by remember { mutableStateOf(false) }
-                    Box {
-                        IconAction(Icons.Default.MoreVert, R.string.more) { more = true }
-                        DropdownMenu(more, { more = false }) {
-                            @Composable fun Go(label: Int, to: Panel) = DropdownMenuItem({ Text(stringResource(label)) }, { more = false; chrome = false; panel = to })
-                            Go(R.string.recap_title, Panel.RECAP)
-                            if (previous != null) Go(R.string.before_title, Panel.BEFORE)
-                            if (recorded) Go(R.string.listen_record, Panel.LISTEN)
-                            Go(R.string.pair_title, Panel.PAIR)
-                            Go(R.string.sounds, Panel.SOUND)
-                        }
-                    }
                     IconAction(Icons.Default.Lock, R.string.lock_touch) { chrome = false; locked = true; flash(context.getString(R.string.touch_locked)) }
                 }
             }
@@ -532,12 +519,13 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
                     }
                     Slider(shown, { drag = it }, onValueChangeFinished = { drag?.let { f -> scope.launch { model.go(model.at(f)); drag = null } } })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        IconAction(Icons.AutoMirrored.Filled.List, R.string.contents) { panel = Panel.CONTENTS }
-                        IconAction(Icons.Default.TextFields, R.string.appearance) { chrome = false; panel = Panel.STYLE }
-                        IconAction(Icons.Default.Headphones, R.string.read_aloud) { chrome = false; panel = Panel.SPEECH }
-                        IconAction(Icons.Default.SwipeUp, R.string.auto_scroll) { chrome = false; auto = !auto; if (auto) panel = Panel.AUTO }
-                        IconAction(Icons.Default.Groups, R.string.who_is_who) { chrome = false; who = null; panel = Panel.CAST }
-                        IconAction(Icons.Default.EditNote, R.string.author_mode) { chrome = false; panel = Panel.AUTHOR }
+                        @Composable fun Go(icon: ImageVector, label: Int, caption: Int, onClick: () -> Unit) = CaptionAction(icon, label, caption, Modifier.weight(1f)) { chrome = false; onClick() }
+                        CaptionAction(Icons.AutoMirrored.Filled.List, R.string.contents, R.string.short_contents, Modifier.weight(1f)) { panel = Panel.CONTENTS }
+                        Go(Icons.Default.TextFields, R.string.appearance, R.string.short_look) { panel = Panel.STYLE }
+                        Go(Icons.Default.Headphones, R.string.read_aloud, R.string.short_aloud) { panel = Panel.SPEECH }
+                        Go(Icons.Default.SwipeUp, R.string.auto_scroll, R.string.short_scroll) { auto = !auto; if (auto) panel = Panel.AUTO }
+                        Go(Icons.Default.Groups, R.string.who_is_who, R.string.short_cast) { who = null; panel = Panel.CAST }
+                        Go(Icons.Default.MoreHoriz, R.string.more, R.string.more) { panel = Panel.MORE }
                     }
                 }
             }
@@ -552,7 +540,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
         if (speaking != null && !chrome && selection == null && panel != Panel.STYLE) SpeechBar(speaking, Modifier.align(Alignment.BottomCenter))
     }
 
-    Panels(panel, model, notes, theme, who, previous, onClose = { panel = Panel.NONE }, onPanel = { panel = it })
+    Panels(panel, model, notes, theme, who, previous, recorded, onClose = { panel = Panel.NONE }, onPanel = { panel = it })
     footnote?.let { text ->
         FootnoteDialog(text, onClose = { footnote = null }) { url ->
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }

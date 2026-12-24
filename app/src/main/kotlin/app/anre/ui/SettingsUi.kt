@@ -33,6 +33,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -317,145 +321,30 @@ private fun Zones(s: AppSettings) {
 
 private fun clock(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 
+/** Первый экран «Опций»: поиск и разделы. */
 @Composable
 fun SettingsScreen() {
     val context = LocalContext.current
-    val app = context.app
     val nav = LocalNav.current
-    val s = LocalSettings.current
-    val snackbar = LocalSnackbar.current
-    var style by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(true) }
-    var restoring by remember { mutableStateOf<Uri?>(null) }
-    var clearing by remember { mutableStateOf(false) }
-    var addCloud by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     var licenses by remember { mutableStateOf(false) }
-    fun say(t: String) { app.scope.launch { snackbar.showSnackbar(t) } }
-    fun set(f: (AppSettings) -> AppSettings) = app.update(f)
-
-    val scan by app.library.scan.collectAsState()
-    val scanning = scan?.running == true
-    val broken by app.broken.collectAsState(0)
-    var leaving by remember { mutableStateOf<Pair<String, List<Book>>?>(null) }
-    fun leave(f: String) { runCatching { context.contentResolver.releasePersistableUriPermission(f.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }; set { it.copy(folders = it.folders - f) } }
-    val pickFolder = rememberFolderPicker()
-    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) app.scope.launch { say(try { app.backup.export(uri, exporting); context.getString(R.string.backup_saved) } catch (e: CancellationException) { throw e } catch (e: Exception) { context.getString(R.string.backup_failed) }) }
-    }
-    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { restoring = it }
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val found = remember(query) { findOptions(query) { context.getString(it) } }
 
     TabScreen(stringResource(R.string.settings_title)) { m ->
         LazyColumn(m) {
             item {
-                Section(stringResource(R.string.appearance))
-                Choice(ThemeMode.entries, { it == s.themeMode }, { stringResource(when (it) { ThemeMode.SYSTEM -> R.string.mode_system; ThemeMode.LIGHT -> R.string.mode_light; ThemeMode.DARK -> R.string.mode_dark }) }) { v -> set { it.copy(themeMode = v) } }
-                SwitchRow(stringResource(R.string.eink), s.eink, stringResource(R.string.eink_hint)) { v -> set { it.copy(eink = v) } }
-                SwitchRow(stringResource(R.string.cover_colors), s.coverColors, stringResource(R.string.cover_colors_hint), enabled = !s.eink) { v -> set { it.copy(coverColors = v) } }
-                ActionRow(stringResource(R.string.page_style), stringResource(R.string.page_style_hint)) { style = true }
-                SwitchRow(stringResource(R.string.schedule), s.schedule, stringResource(R.string.schedule_hint, clock(s.nightFrom), clock(s.dayFrom))) { v -> set { it.copy(schedule = v, night = false) } }
-                SwitchRow(stringResource(R.string.evening_mode), s.evening, stringResource(R.string.evening_mode_hint, clock(s.nightFrom)), enabled = !s.eink) { v -> set { it.copy(evening = v) } }
-                if (s.evening) SliderRow(stringResource(R.string.evening_strength), s.eveningStrength, 0.2f..1f, percent(s.eveningStrength)) { v -> set { it.copy(eveningStrength = v) } }
-                if (s.schedule || s.evening) {
-                    SliderRow(stringResource(R.string.night_from), s.nightFrom.toFloat(), 0f..1425f, clock(s.nightFrom)) { v -> set { it.copy(nightFrom = Math.round(v / 15) * 15) } }
-                    SliderRow(stringResource(R.string.day_from), s.dayFrom.toFloat(), 0f..1425f, clock(s.dayFrom)) { v -> set { it.copy(dayFrom = Math.round(v / 15) * 15) } }
-                }
-                Hint(stringResource(R.string.night_theme), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                ThemePicker(s.nightTheme) { v -> set { it.copy(nightTheme = v) } }
-                if (Build.VERSION.SDK_INT >= 33) ActionRow(stringResource(R.string.app_language), stringResource(R.string.app_language_hint)) {
-                    runCatching { context.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, "package:${context.packageName}".toUri())) }
-                }
+                OutlinedTextField(
+                    query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), singleLine = true, shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text(stringResource(R.string.search_options)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconAction(Icons.Default.Close, R.string.clear) { query = "" } },
+                )
             }
-            item {
-                Section(stringResource(R.string.reading))
-                Choice(ReadMode.entries, { it == s.mode }, { stringResource(if (it == ReadMode.PAGES) R.string.mode_pages else R.string.mode_scroll) }) { v -> set { it.copy(mode = v) } }
-                Hint(stringResource(R.string.turn_animation), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                Choice(TurnStyle.entries, { it == s.turn }, { stringResource(when (it) { TurnStyle.NONE -> R.string.turn_none; TurnStyle.SLIDE -> R.string.turn_slide; TurnStyle.PAPER -> R.string.turn_paper }) }) { v -> set { it.copy(turn = v) } }
-                SwitchRow(stringResource(R.string.two_pages), s.twoPages) { v -> set { it.copy(twoPages = v) } }
-                SwitchRow(stringResource(R.string.focus_paragraph), s.focusParagraph) { v -> set { it.copy(focusParagraph = v) } }
-                SwitchRow(stringResource(R.string.recap_setting), s.recap, stringResource(R.string.recap_setting_hint)) { v -> set { it.copy(recap = v) } }
-                SwitchRow(stringResource(R.string.keep_screen), s.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }
-                Hint(stringResource(R.string.orientation), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                Choice(ScreenOrientation.entries, { it == s.orientation }, { stringResource(when (it) { ScreenOrientation.AUTO -> R.string.mode_system; ScreenOrientation.PORTRAIT -> R.string.portrait; ScreenOrientation.LANDSCAPE -> R.string.landscape; ScreenOrientation.REVERSE -> R.string.reverse }) }) { v -> set { it.copy(orientation = v) } }
-                SwitchRow(stringResource(R.string.own_brightness), s.brightness >= 0) { v -> set { it.copy(brightness = if (v) 0.5f else -1f) } }
-                if (s.brightness >= 0) SliderRow(stringResource(R.string.brightness), s.brightness, 0.01f..1f, percent(s.brightness)) { v -> set { it.copy(brightness = v) } }
-                SliderRow(stringResource(R.string.extra_dim), s.dim, 0f..0.8f, percent(s.dim)) { v -> set { it.copy(dim = v) } }
-                Hint(stringResource(R.string.status_line), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                Choice(StatusItem.entries, { it in s.statusLine }, { stringResource(when (it) { StatusItem.CLOCK -> R.string.st_clock; StatusItem.BATTERY -> R.string.st_battery; StatusItem.CHAPTER -> R.string.st_chapter; StatusItem.PERCENT -> R.string.st_percent; StatusItem.TIME_LEFT -> R.string.st_left }) }) { v -> set { it.copy(statusLine = if (v in it.statusLine) it.statusLine - v else it.statusLine + v) } }
+            if (query.isNotBlank()) {
+                if (found.isEmpty()) item { Hint(stringResource(R.string.nothing_found), Modifier.padding(20.dp)) }
+                items(found) { o -> ActionRow(stringResource(o.title), stringResource(o.part.title), o.part.icon) { nav.open(Route.Settings(o.part, o.target?.let(context::getString).orEmpty())) } }
+                return@LazyColumn
             }
-            item {
-                Section(stringResource(R.string.controls))
-                Zones(s)
-                SwitchRow(stringResource(R.string.volume_keys), s.volumeKeys) { v -> set { it.copy(volumeKeys = v) } }
-                SwitchRow(stringResource(R.string.swipe_brightness), s.swipeBrightness) { v -> set { it.copy(swipeBrightness = v) } }
-                SwitchRow(stringResource(R.string.swipe_font), s.swipeFont) { v -> set { it.copy(swipeFont = v) } }
-                Hint(stringResource(R.string.double_tap), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                Choice(listOf(TapAction.NONE, TapAction.THEME, TapAction.BOOKMARK, TapAction.CONTENTS, TapAction.SPEAK), { it == s.doubleTap }, { stringResource(actionLabel(it)) }) { v -> set { it.copy(doubleTap = v) } }
-            }
-            item { Section(stringResource(R.string.read_aloud)); TtsSettings(); ActionRow(stringResource(R.string.dictionaries), stringResource(R.string.dictionaries_hint)) { nav.open(Route.Rules) }; ActionRow(stringResource(R.string.word_dictionaries), stringResource(R.string.word_dictionaries_short)) { nav.open(Route.Dictionaries) } }
-            item {
-                Section(stringResource(R.string.folders))
-                s.folders.forEach { f ->
-                    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(f.toUri().lastPathSegment.orEmpty(), Modifier.weight(1f))
-                        IconAction(Icons.Default.Delete, R.string.remove) { app.scope.launch { val left = app.library.waitingIn(f); if (left.isEmpty()) leave(f) else leaving = f to left } }
-                    }
-                }
-                s.clouds.forEach { c ->
-                    Row(Modifier.padding(start = 20.dp, end = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(c.title.ifBlank { c.link }, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        // Скачанные книги уже в библиотеке и никуда не денутся.
-                        IconAction(Icons.Default.Delete, R.string.remove) { app.scope.launch { app.cloud.forget(c.link) }; set { it.copy(clouds = it.clouds - c) } }
-                    }
-                }
-                FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(pickFolder, enabled = !scanning) { Text(stringResource(R.string.add_whole_folder)) }
-                    OutlinedButton({ addCloud = true }, enabled = !scanning) { Text(stringResource(R.string.cloud_add)) }
-                    if (s.folders.isNotEmpty() || s.clouds.isNotEmpty()) Button({ app.scan(s.folders.map { it.toUri() }, s.clouds.map { it.link }) }, enabled = !scanning) { Text(stringResource(R.string.scan)) }
-                }
-                ScanBar()
-                if (broken > 0) Hint(stringResource(R.string.broken_books, broken), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                SwitchRow(stringResource(R.string.keep_copies), s.keepCopies, stringResource(R.string.keep_copies_hint)) { v -> set { it.copy(keepCopies = v) }; if (v) app.prepare() }
-            }
-            item {
-                Section(stringResource(R.string.fanfiction))
-                SwitchRow(stringResource(R.string.auto_fandom), s.autoFandom, stringResource(R.string.auto_fandom_hint)) { v -> set { it.copy(autoFandom = v) } }
-                ActionRow(stringResource(R.string.fandoms), stringResource(R.string.fandoms_hint)) { nav.open(Route.Fandoms) }
-            }
-            item { MoonSettings() }
-            item { UpdateSettings() }
-            item {
-                Section(stringResource(R.string.network))
-                SwitchRow(stringResource(R.string.allow_network), s.network, stringResource(R.string.network_hint)) { v -> set { it.copy(network = v) } }
-                SwitchRow(stringResource(R.string.background_checks), s.backgroundChecks, stringResource(R.string.background_hint), enabled = s.network) { v ->
-                    set { it.copy(backgroundChecks = v) }
-                    if (v && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                if (s.network && s.backgroundChecks) {
-                    SwitchRow(stringResource(R.string.wifi_only), s.wifiOnly) { v -> set { it.copy(wifiOnly = v) } }
-                    Choice(listOf(3, 6, 12, 24), { it == s.checkHours }, { stringResource(R.string.every_hours, it) }) { v -> set { it.copy(checkHours = v) } }
-                }
-            }
-            item {
-                Section(stringResource(R.string.backup))
-                Hint(stringResource(R.string.backup_hint), Modifier.padding(horizontal = 20.dp))
-                fun name(kind: String) = "AnRe-$kind-${java.time.LocalDate.now()}.zip"
-                ActionRow(stringResource(R.string.backup_full), stringResource(R.string.backup_full_hint)) { exporting = true; saveBackup.launch(name("full")) }
-                ActionRow(stringResource(R.string.backup_marks), stringResource(R.string.backup_marks_hint)) { exporting = false; saveBackup.launch(name("notes")) }
-                AutoBackup(s)
-                ActionRow(stringResource(R.string.restore), stringResource(R.string.restore_hint)) { openBackup.launch(arrayOf("application/zip", "application/octet-stream")) }
-            }
-            item { Section(stringResource(R.string.sync)); SyncRows(s); ActionRow(stringResource(R.string.lan_devices), stringResource(R.string.lan_devices_hint)) { nav.open(Route.Lan) } }
-            item {
-                Section(stringResource(R.string.privacy))
-                val secure = remember { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
-                SwitchRow(stringResource(R.string.lock_library), s.lock, stringResource(if (secure) R.string.lock_hint else R.string.lock_unavailable), enabled = secure || s.lock) { v -> set { it.copy(lock = v) } }
-                SwitchRow(stringResource(R.string.keep_stats), s.stats, stringResource(R.string.keep_stats_hint)) { v -> set { it.copy(stats = v) } }
-                ActionRow(stringResource(R.string.clear_stats)) { clearing = true }
-                SliderRow(stringResource(R.string.goal_minutes), s.goalMinutes.toFloat(), 5f..240f, s.goalMinutes.toString()) { v -> set { it.copy(goalMinutes = Math.round(v / 5) * 5) } }
-                SliderRow(stringResource(R.string.goal_books), s.goalBooks.toFloat(), 1f..200f, s.goalBooks.toString()) { v -> set { it.copy(goalBooks = v.toInt()) } }
-            }
+            items(SettingsPart.entries) { p -> ActionRow(stringResource(p.title), stringResource(p.hint), p.icon) { nav.open(Route.Settings(p)) } }
             item {
                 val report = remember { CrashLog.file(context).takeIf { it.exists() } }
                 if (report != null) ActionRow(stringResource(R.string.crash_report), stringResource(R.string.crash_report_hint)) {
@@ -464,12 +353,201 @@ fun SettingsScreen() {
                 }
             }
             item { HorizontalDivider(Modifier.padding(top = 16.dp)); ActionRow("AnRe " + BuildConfig.VERSION_NAME, stringResource(R.string.developer, DEVELOPER) + "\n" + stringResource(R.string.about)) { licenses = true } }
+            item {
+                ActionRow(stringResource(R.string.donate), stringResource(R.string.donate_hint)) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, DONATE_URL.toUri())) }
+                }
+            }
         }
+    }
+    if (licenses) Sheet({ licenses = false }) {
+        val text = remember { context.assets.list("licenses").orEmpty().joinToString("\n\n———\n\n") { n -> context.assets.open("licenses/$n").bufferedReader().readText() } }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+            Text(stringResource(R.string.developer, DEVELOPER), Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.licenses)); Text(text, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Один раздел «Опций». [find] — название настройки, к которой надо прокрутить. */
+@Composable
+fun SettingsPartScreen(part: SettingsPart, find: String = "") {
+    val nav = LocalNav.current
+    Screen(stringResource(part.title), nav::back) { m ->
+        CompositionLocalProvider(LocalFound provides find.ifEmpty { null }) {
+            // Обычный столбец, а не ленивый: искомая строка должна существовать, чтобы к ней можно было прокрутить.
+            Column(m.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                when (part) {
+                    SettingsPart.LOOK -> LookSettings()
+                    SettingsPart.READING -> ReadingSettings()
+                    SettingsPart.CONTROLS -> ControlSettings()
+                    SettingsPart.VOICE -> {
+                        TtsSettings()
+                        ActionRow(stringResource(R.string.dictionaries), stringResource(R.string.dictionaries_hint)) { nav.open(Route.Rules) }
+                        ActionRow(stringResource(R.string.word_dictionaries), stringResource(R.string.word_dictionaries_short)) { nav.open(Route.Dictionaries) }
+                    }
+                    SettingsPart.BOOKS -> { FolderSettings(); MoonSettings() }
+                    SettingsPart.NETWORK -> NetworkSettings()
+                    SettingsPart.BACKUP -> {
+                        BackupSettings()
+                        Section(stringResource(R.string.sync)); SyncRows(LocalSettings.current)
+                        ActionRow(stringResource(R.string.lan_devices), stringResource(R.string.lan_devices_hint)) { nav.open(Route.Lan) }
+                    }
+                    SettingsPart.PRIVACY -> PrivacySettings()
+                    SettingsPart.UPDATES -> UpdateSettings()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LookSettings() {
+    val context = LocalContext.current
+    val app = context.app
+    val s = LocalSettings.current
+    fun set(f: (AppSettings) -> AppSettings) = app.update(f)
+    var style by remember { mutableStateOf(false) }
+    Choice(ThemeMode.entries, { it == s.themeMode }, { stringResource(when (it) { ThemeMode.SYSTEM -> R.string.mode_system; ThemeMode.LIGHT -> R.string.mode_light; ThemeMode.DARK -> R.string.mode_dark }) }) { v -> set { it.copy(themeMode = v) } }
+    SwitchRow(stringResource(R.string.eink), s.eink, stringResource(R.string.eink_hint)) { v -> set { it.copy(eink = v) } }
+    SwitchRow(stringResource(R.string.cover_colors), s.coverColors, stringResource(R.string.cover_colors_hint), enabled = !s.eink) { v -> set { it.copy(coverColors = v) } }
+    ActionRow(stringResource(R.string.page_style), stringResource(R.string.page_style_hint)) { style = true }
+    SwitchRow(stringResource(R.string.schedule), s.schedule, stringResource(R.string.schedule_hint, clock(s.nightFrom), clock(s.dayFrom))) { v -> set { it.copy(schedule = v, night = false) } }
+    SwitchRow(stringResource(R.string.evening_mode), s.evening, stringResource(R.string.evening_mode_hint, clock(s.nightFrom)), enabled = !s.eink) { v -> set { it.copy(evening = v) } }
+    if (s.evening) SliderRow(stringResource(R.string.evening_strength), s.eveningStrength, 0.2f..1f, percent(s.eveningStrength)) { v -> set { it.copy(eveningStrength = v) } }
+    if (s.schedule || s.evening) {
+        SliderRow(stringResource(R.string.night_from), s.nightFrom.toFloat(), 0f..1425f, clock(s.nightFrom)) { v -> set { it.copy(nightFrom = Math.round(v / 15) * 15) } }
+        SliderRow(stringResource(R.string.day_from), s.dayFrom.toFloat(), 0f..1425f, clock(s.dayFrom)) { v -> set { it.copy(dayFrom = Math.round(v / 15) * 15) } }
+    }
+    Caption(stringResource(R.string.night_theme))
+    ThemePicker(s.nightTheme) { v -> set { it.copy(nightTheme = v) } }
+    if (Build.VERSION.SDK_INT >= 33) ActionRow(stringResource(R.string.app_language), stringResource(R.string.app_language_hint)) {
+        runCatching { context.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, "package:${context.packageName}".toUri())) }
     }
     if (style) Sheet({ style = false }) {
         StyleSample(s.pageTheme(s.theme), s.type)
         Column(Modifier.verticalScroll(rememberScrollState())) { StyleEditor(s.theme, s.type, { v -> set { it.copy(theme = v) } }, { v -> set { it.copy(type = v) } }) }
     }
+}
+
+@Composable
+private fun ReadingSettings() {
+    val app = LocalContext.current.app
+    val s = LocalSettings.current
+    fun set(f: (AppSettings) -> AppSettings) = app.update(f)
+    Choice(ReadMode.entries, { it == s.mode }, { stringResource(if (it == ReadMode.PAGES) R.string.mode_pages else R.string.mode_scroll) }) { v -> set { it.copy(mode = v) } }
+    Caption(stringResource(R.string.turn_animation))
+    Choice(TurnStyle.entries, { it == s.turn }, { stringResource(when (it) { TurnStyle.NONE -> R.string.turn_none; TurnStyle.SLIDE -> R.string.turn_slide; TurnStyle.PAPER -> R.string.turn_paper }) }) { v -> set { it.copy(turn = v) } }
+    SwitchRow(stringResource(R.string.two_pages), s.twoPages) { v -> set { it.copy(twoPages = v) } }
+    SwitchRow(stringResource(R.string.focus_paragraph), s.focusParagraph) { v -> set { it.copy(focusParagraph = v) } }
+    SwitchRow(stringResource(R.string.recap_setting), s.recap, stringResource(R.string.recap_setting_hint)) { v -> set { it.copy(recap = v) } }
+    SwitchRow(stringResource(R.string.keep_screen), s.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }
+    Caption(stringResource(R.string.orientation))
+    Choice(ScreenOrientation.entries, { it == s.orientation }, { stringResource(when (it) { ScreenOrientation.AUTO -> R.string.mode_system; ScreenOrientation.PORTRAIT -> R.string.portrait; ScreenOrientation.LANDSCAPE -> R.string.landscape; ScreenOrientation.REVERSE -> R.string.reverse }) }) { v -> set { it.copy(orientation = v) } }
+    SwitchRow(stringResource(R.string.own_brightness), s.brightness >= 0) { v -> set { it.copy(brightness = if (v) 0.5f else -1f) } }
+    if (s.brightness >= 0) SliderRow(stringResource(R.string.brightness), s.brightness, 0.01f..1f, percent(s.brightness)) { v -> set { it.copy(brightness = v) } }
+    SliderRow(stringResource(R.string.extra_dim), s.dim, 0f..0.8f, percent(s.dim)) { v -> set { it.copy(dim = v) } }
+    Caption(stringResource(R.string.status_line))
+    Choice(StatusItem.entries, { it in s.statusLine }, { stringResource(when (it) { StatusItem.CLOCK -> R.string.st_clock; StatusItem.BATTERY -> R.string.st_battery; StatusItem.CHAPTER -> R.string.st_chapter; StatusItem.PERCENT -> R.string.st_percent; StatusItem.TIME_LEFT -> R.string.st_left }) }) { v -> set { it.copy(statusLine = if (v in it.statusLine) it.statusLine - v else it.statusLine + v) } }
+}
+
+@Composable
+private fun ControlSettings() {
+    val app = LocalContext.current.app
+    val s = LocalSettings.current
+    fun set(f: (AppSettings) -> AppSettings) = app.update(f)
+    Zones(s)
+    SwitchRow(stringResource(R.string.volume_keys), s.volumeKeys) { v -> set { it.copy(volumeKeys = v) } }
+    SwitchRow(stringResource(R.string.swipe_brightness), s.swipeBrightness) { v -> set { it.copy(swipeBrightness = v) } }
+    SwitchRow(stringResource(R.string.swipe_font), s.swipeFont) { v -> set { it.copy(swipeFont = v) } }
+    Caption(stringResource(R.string.double_tap))
+    Choice(listOf(TapAction.NONE, TapAction.THEME, TapAction.BOOKMARK, TapAction.CONTENTS, TapAction.SPEAK), { it == s.doubleTap }, { stringResource(actionLabel(it)) }) { v -> set { it.copy(doubleTap = v) } }
+}
+
+@Composable
+private fun FolderSettings() {
+    val context = LocalContext.current
+    val app = context.app
+    val s = LocalSettings.current
+    fun set(f: (AppSettings) -> AppSettings) = app.update(f)
+    val nav = LocalNav.current
+    var addCloud by remember { mutableStateOf(false) }
+    val scan by app.library.scan.collectAsState()
+    val scanning = scan?.running == true
+    val broken by app.broken.collectAsState(0)
+    var leaving by remember { mutableStateOf<Pair<String, List<Book>>?>(null) }
+    fun leave(f: String) { runCatching { context.contentResolver.releasePersistableUriPermission(f.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }; set { it.copy(folders = it.folders - f) } }
+    val pickFolder = rememberFolderPicker()
+    Section(stringResource(R.string.folders))
+    s.folders.forEach { f ->
+        Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(f.toUri().lastPathSegment.orEmpty(), Modifier.weight(1f))
+            IconAction(Icons.Default.Delete, R.string.remove) { app.scope.launch { val left = app.library.waitingIn(f); if (left.isEmpty()) leave(f) else leaving = f to left } }
+        }
+    }
+    s.clouds.forEach { c ->
+        Row(Modifier.padding(start = 20.dp, end = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(c.title.ifBlank { c.link }, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Скачанные книги уже в библиотеке и никуда не денутся.
+            IconAction(Icons.Default.Delete, R.string.remove) { app.scope.launch { app.cloud.forget(c.link) }; set { it.copy(clouds = it.clouds - c) } }
+        }
+    }
+    FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(pickFolder, enabled = !scanning) { Text(stringResource(R.string.add_whole_folder)) }
+        OutlinedButton({ addCloud = true }, enabled = !scanning) { Text(stringResource(R.string.cloud_add)) }
+        if (s.folders.isNotEmpty() || s.clouds.isNotEmpty()) Button({ app.scan(s.folders.map { it.toUri() }, s.clouds.map { it.link }) }, enabled = !scanning) { Text(stringResource(R.string.scan)) }
+    }
+    ScanBar()
+    if (broken > 0) Hint(stringResource(R.string.broken_books, broken), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+    SwitchRow(stringResource(R.string.keep_copies), s.keepCopies, stringResource(R.string.keep_copies_hint)) { v -> set { it.copy(keepCopies = v) }; if (v) app.prepare() }
+    Section(stringResource(R.string.fanfiction))
+    SwitchRow(stringResource(R.string.auto_fandom), s.autoFandom, stringResource(R.string.auto_fandom_hint)) { v -> set { it.copy(autoFandom = v) } }
+    ActionRow(stringResource(R.string.fandoms), stringResource(R.string.fandoms_hint)) { nav.open(Route.Fandoms) }
+    leaving?.let { (f, books) ->
+        ConfirmDialog(stringResource(R.string.leave_folder), stringResource(R.string.leave_folder_hint, books.size), stringResource(R.string.remove), { leaving = null }) {
+            app.scope.launch { books.forEach { app.library.delete(it.id) }; leave(f) }
+        }
+    }
+    if (addCloud) CloudDialog { addCloud = false }
+}
+
+@Composable
+private fun NetworkSettings() {
+    val app = LocalContext.current.app
+    val s = LocalSettings.current
+    fun set(f: (AppSettings) -> AppSettings) = app.update(f)
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    SwitchRow(stringResource(R.string.allow_network), s.network, stringResource(R.string.network_hint)) { v -> set { it.copy(network = v) } }
+    SwitchRow(stringResource(R.string.background_checks), s.backgroundChecks, stringResource(R.string.background_hint), enabled = s.network) { v ->
+        set { it.copy(backgroundChecks = v) }
+        if (v && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    if (s.network && s.backgroundChecks) {
+        SwitchRow(stringResource(R.string.wifi_only), s.wifiOnly) { v -> set { it.copy(wifiOnly = v) } }
+        Choice(listOf(3, 6, 12, 24), { it == s.checkHours }, { stringResource(R.string.every_hours, it) }) { v -> set { it.copy(checkHours = v) } }
+    }
+}
+
+@Composable
+private fun BackupSettings() {
+    val context = LocalContext.current
+    val app = context.app
+    val s = LocalSettings.current
+    val snackbar = LocalSnackbar.current
+    fun say(t: String) { app.scope.launch { snackbar.showSnackbar(t) } }
+    var exporting by remember { mutableStateOf(true) }
+    var restoring by remember { mutableStateOf<Uri?>(null) }
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) app.scope.launch { say(try { app.backup.export(uri, exporting); context.getString(R.string.backup_saved) } catch (e: CancellationException) { throw e } catch (e: Exception) { context.getString(R.string.backup_failed) }) }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { restoring = it }
+    Hint(stringResource(R.string.backup_hint), Modifier.padding(horizontal = 20.dp))
+    fun name(kind: String) = "AnRe-$kind-${java.time.LocalDate.now()}.zip"
+    ActionRow(stringResource(R.string.backup_full), stringResource(R.string.backup_full_hint)) { exporting = true; saveBackup.launch(name("full")) }
+    ActionRow(stringResource(R.string.backup_marks), stringResource(R.string.backup_marks_hint)) { exporting = false; saveBackup.launch(name("notes")) }
+    AutoBackup(s)
+    ActionRow(stringResource(R.string.restore), stringResource(R.string.restore_hint)) { openBackup.launch(arrayOf("application/zip", "application/octet-stream")) }
     restoring?.let { uri ->
         var withSettings by remember { mutableStateOf(true) }
         AlertDialog(
@@ -487,29 +565,29 @@ fun SettingsScreen() {
             dismissButton = { TextButton({ restoring = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
-    leaving?.let { (f, books) ->
-        ConfirmDialog(stringResource(R.string.leave_folder), stringResource(R.string.leave_folder_hint, books.size), stringResource(R.string.remove), { leaving = null }) {
-            app.scope.launch { books.forEach { app.library.delete(it.id) }; leave(f) }
-        }
-    }
-    if (addCloud) CloudDialog { addCloud = false }
-    if (clearing) ConfirmDialog(stringResource(R.string.clear_stats), stringResource(R.string.clear_stats_hint), stringResource(R.string.delete), { clearing = false }) { app.scope.launch { app.dao.clearSessions() } }
-    if (licenses) Sheet({ licenses = false }) {
-        val text = remember { context.assets.list("licenses").orEmpty().joinToString("\n\n———\n\n") { n -> context.assets.open("licenses/$n").bufferedReader().readText() } }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-            Text(stringResource(R.string.developer, DEVELOPER), Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.licenses)); Text(text, style = MaterialTheme.typography.bodySmall)
-        }
-    }
 }
 
-/** Копия сама собой: читатель выбирает папку один раз. Первая копия делается сразу, чтобы было видно, что всё работает. */
 @Composable
-private fun AutoBackup(s: AppSettings) {
+private fun PrivacySettings() {
     val context = LocalContext.current
     val app = context.app
-    var busy by remember { mutableStateOf(false) }
-    fun make() { busy = true; app.scope.launch { try { app.backup.auto() } finally { busy = false } } }
+    val s = LocalSettings.current
+    fun set(f: (AppSettings) -> AppSettings) = app.update(f)
+    var clearing by remember { mutableStateOf(false) }
+    val secure = remember { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
+    SwitchRow(stringResource(R.string.lock_library), s.lock, stringResource(if (secure) R.string.lock_hint else R.string.lock_unavailable), enabled = secure || s.lock) { v -> set { it.copy(lock = v) } }
+    SwitchRow(stringResource(R.string.keep_stats), s.stats, stringResource(R.string.keep_stats_hint)) { v -> set { it.copy(stats = v) } }
+    ActionRow(stringResource(R.string.clear_stats)) { clearing = true }
+    SliderRow(stringResource(R.string.goal_minutes), s.goalMinutes.toFloat(), 5f..240f, s.goalMinutes.toString()) { v -> set { it.copy(goalMinutes = Math.round(v / 5) * 5) } }
+    SliderRow(stringResource(R.string.goal_books), s.goalBooks.toFloat(), 1f..200f, s.goalBooks.toString()) { v -> set { it.copy(goalBooks = v.toInt()) } }
+    if (clearing) ConfirmDialog(stringResource(R.string.clear_stats), stringResource(R.string.clear_stats_hint), stringResource(R.string.delete), { clearing = false }) { app.scope.launch { app.dao.clearSessions() } }
+}
+
+/** Выбор папки для автокопии. Первая копия делается сразу, чтобы было видно, что всё работает. */
+@Composable
+fun rememberBackupFolder(make: () -> Unit = { }): (Uri?) -> Unit {
+    val context = LocalContext.current
+    val app = context.app
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) app.scope.launch {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -517,9 +595,19 @@ private fun AutoBackup(s: AppSettings) {
             make()
         }
     }
+    return { from -> runCatching { pick.launch(from) } }
+}
+
+/** Копия сама собой: читатель выбирает папку один раз. */
+@Composable
+private fun AutoBackup(s: AppSettings) {
+    val app = LocalContext.current.app
+    var busy by remember { mutableStateOf(false) }
+    fun make() { busy = true; app.scope.launch { try { app.backup.auto() } finally { busy = false } } }
+    val pick = rememberBackupFolder(::make)
     val on = s.backupFolder.isNotEmpty()
     SwitchRow(stringResource(R.string.auto_backup), on, stringResource(R.string.auto_backup_hint)) { v ->
-        if (v) runCatching { pick.launch(null) } else app.update { it.copy(backupFolder = "", backupFailed = false) }
+        if (v) pick(null) else app.update { it.copy(backupFolder = "", backupFailed = false) }
     }
     if (!on) return
     val state = when {
@@ -538,7 +626,7 @@ private fun AutoBackup(s: AppSettings) {
     SliderRow(stringResource(R.string.auto_backup_keep), s.backupKeep.toFloat(), 1f..20f, s.backupKeep.toString()) { v -> app.update { it.copy(backupKeep = v.toInt()) } }
     FlowRow(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
         OutlinedButton({ make() }, enabled = !busy) { Text(stringResource(R.string.auto_backup_now)) }
-        TextButton({ runCatching { pick.launch(s.backupFolder.toUri()) } }) { Text(stringResource(R.string.other_folder)) }
+        TextButton({ pick(s.backupFolder.toUri()) }) { Text(stringResource(R.string.other_folder)) }
     }
 }
 
@@ -578,6 +666,7 @@ private fun SyncRows(s: AppSettings) {
 }
 
 private const val DEVELOPER = "Andrei Pilinoha"
+private const val DONATE_URL = "https://boosty.to/pilangard/donate"
 
 // --- Словари ---
 

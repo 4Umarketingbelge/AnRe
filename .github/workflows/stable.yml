@@ -1,0 +1,25 @@
+name: Сделать стабильной
+
+# Пробная версия, которую уже опробовали на телефоне, становится стабильной: её получают все, а не только подписанные на пробные.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Выпуск, например AnRe-3.0.0-alpha09-30120. Пусто — самый новый пробный
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    name: Стабильная версия
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/promote.sh "$TAG"
