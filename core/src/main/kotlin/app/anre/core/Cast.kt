@@ -3,6 +3,13 @@ package app.anre.core
 /** Имя или название из книги: где впервые встретилось и сколько раз — только в уже прочитанной части. */
 data class CastEntry(val name: String, val count: Int, val first: Anchor, val last: Anchor)
 
+/** Стоит ли слово в начале фразы, где большая буква ни о чём не говорит. */
+internal fun opensSentence(t: String, at: Int): Boolean {
+    var i = at - 1
+    while (i >= 0 && (t[i].isWhitespace() || t[i] in "«\"“„'(—–-")) i--
+    return i < 0 || t[i] in ".!?…:;»"
+}
+
 /** Собирает действующих лиц прямо из текста. Дальше места чтения не заглядывает, поэтому сюжет не выдаёт. */
 class CastBuilder {
     private class Seen(val forms: HashMap<String, Int> = HashMap(), var inside: Int = 0, var count: Int = 0, val first: Anchor, var last: Anchor)
@@ -27,12 +34,6 @@ class CastBuilder {
                 if (!opensSentence(t, w.start)) s.inside++
             }
         }
-    }
-
-    private fun opensSentence(t: String, at: Int): Boolean {
-        var i = at - 1
-        while (i >= 0 && (t[i].isWhitespace() || t[i] in "«\"“„'(—–-")) i--
-        return i < 0 || t[i] in ".!?…:;»"
     }
 
     /** Именем считается слово, которое пишут с большой буквы и в середине фразы, а с маленькой почти не пишут. */

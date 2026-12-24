@@ -41,6 +41,16 @@ class FandomTest {
         assertEquals("Гарри Поттер", FanDetector.byTitle("", "Гарри Поттер и методы рационального мышления"))
     }
 
+    @Test fun commonNamesAreNotEnough() {
+        for (t in listOf(
+            "Вечером Антон, Арсений и Попов ехали домой, а Позов молчал.", "Тогда в Казань пришла Зима. Старый Валера надел Пальто, а Суворов завёл Турбо.",
+            "Там была Зона, и Стрелок отдал Долг, а Меченый нашёл Артефакт.", "Потом Елена позвонила, и Клаус ответил, что Деймон спит.",
+            "Пустошь. Убежище. Крышки. Рейдер. Анклав. Зима. Долг.", "Then Dean met Sam and Bobby near the lake, and Crowley laughed.",
+        )) assertEquals("", detect("", "Повесть", *List(30) { t }.toTypedArray()).fandom, t)
+        // Те же имена вместе с узнаваемыми — уже вселенная.
+        assertEquals("Сверхъестественное", detect("", "Дорога", *List(30) { "Утром Дин и Сэм нашли Кастиэля, а Винчестер-старший молчал. Рядом стоял Винчестер." }.toTypedArray()).fandom)
+    }
+
     @Test fun oddInputDoesNotBreakDetector() {
         val r = kotlin.random.Random(3)
         val alphabet = "Фандом: рейтинг:Статус:/,;«»()\n \t:Chapters:1/?AБв"

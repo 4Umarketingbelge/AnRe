@@ -84,6 +84,16 @@ object FanDetector {
         w("Undertale / Deltarune", "undertale|андертейл|deltarune", "Санс Папирус Фриск Чара Ториэль Азриэль Андайн Альфис Sans Papyrus Frisk Chara Toriel Asriel Undyne Alphys"),
     )
 
+    /** Имена и слова, которых полно в обычных книгах. Подтверждают догадку, но сами по себе ничего не значат. */
+    private val WEAK = ("Дин Сэм Бобби Джон Роза Тайлер Елена Клаус Деймон Эмма Свон Крюк Реджина Стив Робин Вещь Чарли Феликс Джисон Артур Моргана Мерлин Эдвард Белла Блэк Карлайл Скотт Лидия Дерек Перси " +
+        "Антон Арсений Попов Позов Турбо Пальто Зима Валера Казань Суворов Клара Степь Бакалавр Каины Ричард Артём Полис Хантер Чёрные Сталкер Зона Стрелок Меченый Долг Монолит Артефакт Кровосос Припять " +
+        "Дракула Влад Люцифер Кали Небеса Амен Эва Непризнанная Ким Чон Лань Хуа Синь Цин Чэн Фэн Ло Шэнь Цзян Вэнь Лотоса Лазурный Повелитель Инквизитор Инквизиция Хоук Дориан Кассандра Андерс Уилл Гейл Титан " +
+        "Пустошь Убежище Рейдер Крышки Анклав Супермутант Лайт Кира Миса Мадара Паркер Робинс Альфред Леви Армин Нами Зона Цитадель Жнецы Терра Орки Хорус Шир Арья Джейме Старки ЩИТ Порт Причуда Всемогущий Аякс Венти " +
+        "Стелла Кафка Герта Минхо Ватсон Уотсон Холмс Роджерс Паркер Барнс Бартон Беннер Ванда Локи Вада Хейл Аннабет Посейдон Полукровка Торп Синклер Майки Хаск Одиннадцать Клара Гвиневра Утер Камелот " +
+        "Dean Sam Bobby Crowley John Rose Tyler Damon Klaus Stefan Elijah Emma Swan Hook Regina Robin Steve Felix Arthur Merlin Morgana Edward Bella Scott Lydia Derek Hale Percy Grover Hunter Hawke Will Light Kira Parker " +
+        "Alfred Levi Armin Kafka Blade Herta Watson Holmes Rogers Barnes Barton Banner Loki Damian Wayne Grayson Stella Vault Enclave Wasteland Citadel Inquisitor Solitude Terra Lan Lian Hua Cheng Jiang Vlad Lucifer Beacon Eleven Sinclair Bachelor Clara Sans Vox Mikey Camelot Poseidon Shepard Normandy Potter Jaime Swan")
+        .split(' ').map(Stemmer::stem).toSet()
+
     private fun fold(s: String) = s.lowercase().replace('ё', 'е').trim()
 
     private val byStem: Map<String, List<Int>> by lazy {
@@ -237,12 +247,14 @@ object FanDetector {
                 for (r in words(b.text)) {
                     if (!b.text[r.start].isUpperCase()) continue
                     val stem = Stemmer.stem(b.text.substring(r.start, r.end))
+                    // Первое слово фразы всегда с большой буквы: «Зима» там — просто зима.
+                    if (stem in WEAK && opensSentence(b.text, r.start)) continue
                     byStem[stem]?.forEach { i -> hits.getOrPut(i) { HashMap() }.merge(stem, 1, Int::plus) }
                 }
             }
             c += step
         }
-        val scored = hits.map { (i, m) -> Triple(i, m.size, m.values.sumOf { minOf(it, 12) }) }.filter { it.second >= 3 && it.third >= 8 }
+        val scored = hits.map { (i, m) -> Triple(i, m.size, m.values.sumOf { minOf(it, 12) }) }.filter { it.second >= 3 && it.third >= 8 && hits.getValue(it.first).keys.count { s -> s !in WEAK } >= 2 }
             .sortedWith(compareByDescending<Triple<Int, Int, Int>> { it.second * 4 + it.third })
         val best = scored.firstOrNull() ?: return ""
         // Второй мир в кроссовере называем, только если он представлен почти так же широко.

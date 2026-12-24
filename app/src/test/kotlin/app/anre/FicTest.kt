@@ -1,11 +1,13 @@
 package app.anre
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,11 +15,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.core.content.IntentCompat
 import androidx.test.core.app.ActivityScenario
 import app.anre.core.Completion
 import app.anre.core.MoonStyle
@@ -38,6 +39,7 @@ import app.anre.ui.pickBook
 import app.anre.ui.runeProgress
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -132,7 +134,7 @@ class FicTest : UiTest() {
         runBlocking { app.dao.update(current(b).copy(openedAt = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(9))) }
         ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
             await("Где мы остановились"); await("Абзац 3.4."); shot("40-recap")
-            rule.onNodeWithText("Продолжить чтение").performScrollTo().performClick()
+            rule.onNodeWithText("Продолжить чтение").performSemanticsAction(SemanticsActions.OnClick)
             rule.waitUntil(10_000) { !shown("Где мы остановились") }
             await("Абзац 3.6.")
         }
@@ -173,7 +175,7 @@ class FicTest : UiTest() {
         importBook(fic("Нить", "Фандом: Ведьмак"), "w.fb2")
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Что почитать?")
-            rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Что почитать?"))
+            seek("Что почитать?")
             rule.onNodeWithText("Что почитать?").performClick()
             await("Другую"); shot("43-pick")
             rule.onNodeWithText("Другую").performClick()
@@ -181,7 +183,7 @@ class FicTest : UiTest() {
             it.recreate()
             await("Книги")
             rule.onNodeWithText("Книги").performClick(); await("Фандомы ›")
-            rule.onNodeWithText("Фандомы ›").performScrollTo().performClick(); await("Полки по вселенным"); shot("44-fandoms")
+            rule.onNodeWithText("Фандомы ›").performSemanticsAction(SemanticsActions.OnClick); await("Полки по вселенным"); shot("44-fandoms")
             rule.onNodeWithText("Ведьмак").performClick()
             await("Найдено: 1"); await("Нить"); shot("45-filtered")
             rule.onNodeWithText("Ведьмак  ✕").performClick(); await("Найдено: 6")
@@ -211,10 +213,24 @@ class FicTest : UiTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Опции")
             rule.onNodeWithText("Опции").performClick(); await("Оформление")
-            val list = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
-            for ((i, t) in listOf("Последняя версия на Диске", "Распознавать фандом", "Напоминать сюжет после перерыва").withIndex()) {
-                list.performScrollToNode(hasText(t)); rule.waitForIdle(); assertTrue(shown(t)); shot("48-options-$i")
+            for ((i, t) in listOf("Напоминать сюжет после перерыва", "Распознавать фандом", "Последняя версия на Диске").withIndex()) {
+                seek(t); shot("48-options-$i")
             }
+        }
+    }
+
+    @Test fun sharedFileCanBeRead() {
+        val b = shelf()
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
+            await("Абзац 3.6.")
+            rule.onAllNodesWithText("Абзац 3.7.", substring = true).onFirst().performTouchInput { longClick(center) }
+            awaitButton("Карточка с цитатой")
+            rule.onNodeWithContentDescription("Карточка с цитатой").performClick()
+            var sent: Intent? = null
+            rule.waitUntil(10_000) { shadowOf(app).nextStartedActivity?.let { i -> sent = i }; sent?.action == Intent.ACTION_CHOOSER }
+            val send = IntentCompat.getParcelableExtra(sent!!, Intent.EXTRA_INTENT, Intent::class.java)!!
+            val uri = IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java)!!
+            assertTrue(app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.size > 1000)
         }
     }
 
