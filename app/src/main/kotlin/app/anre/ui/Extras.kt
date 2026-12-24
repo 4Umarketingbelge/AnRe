@@ -45,7 +45,7 @@ import app.anre.data.Updater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Раздел «Последняя версия на Диске». */
+/** Раздел «Обновление AnRe». */
 @Composable
 fun UpdateSettings() {
     val context = LocalContext.current
@@ -55,12 +55,12 @@ fun UpdateSettings() {
     var linking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<String?>(null) }
+    var news by remember { mutableStateOf("") }
     val failure by Updater.failure.collectAsState()
     LaunchedEffect(failure) { failure?.let { Updater.failure.value = null; state = context.getString(R.string.update_failed) + if (it.isEmpty()) "" else " ($it)" } }
 
     fun check() {
         if (busy) return
-        if (s.updateFolder.isBlank()) { linking = true; return }
         busy = true
         app.scope.launch {
             try {
@@ -68,12 +68,13 @@ fun UpdateSettings() {
                 val found = app.updater.check(s.updateFolder)
                 if (found == null) state = context.getString(R.string.update_none)
                 else {
-                    state = context.getString(R.string.update_loading, found.name)
+                    state = context.getString(R.string.update_loading, found.name) + if (found.notes.isEmpty()) "" else "\n\n" + found.notes
+                    news = found.notes
                     val apk = app.updater.download(found)
                     if (!app.updater.allowed()) {
                         state = context.getString(R.string.update_allow)
                         context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
-                    } else { state = context.getString(R.string.update_installing); app.updater.install(apk) }
+                    } else { state = context.getString(R.string.update_installing) + if (news.isEmpty()) "" else "\n\n" + news; app.updater.install(apk) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -87,7 +88,6 @@ fun UpdateSettings() {
     Hint(stringResource(R.string.updates_hint, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), Modifier.padding(horizontal = 20.dp))
     SwitchRow(stringResource(R.string.auto_update), s.autoUpdate, stringResource(R.string.auto_update_hint)) { on ->
         app.update { it.copy(autoUpdate = on) }
-        if (on && s.updateFolder.isBlank()) linking = true
         if (on && !app.updater.allowed()) state = context.getString(R.string.update_allow)
     }
     ActionRow(stringResource(R.string.update_folder), s.updateFolder.ifBlank { stringResource(R.string.update_folder_none) }) { linking = true }
@@ -104,7 +104,7 @@ fun UpdateSettings() {
 private fun updateMessage(context: Context, e: Exception): String = when (e) {
     is BadAddress -> context.getString(R.string.update_bad_link)
     is UpdateRejected -> context.getString(if (e.closed) R.string.update_closed else R.string.update_foreign)
-    else -> context.getString(R.string.network_failed)
+    else -> networkDetails(context, e)
 }
 
 /** Перенос из Moon+ Reader: сначала показываем, что распознано, и только потом что-то меняем. */

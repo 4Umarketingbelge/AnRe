@@ -64,7 +64,7 @@ fun interface AssetSink {
 }
 
 /** MISSING — исходный файл перенесли или удалили до того, как книга попала в библиотеку целиком. */
-enum class BookError { UNSUPPORTED, DRM, DAMAGED, TOO_LARGE, EMPTY, MISSING }
+enum class BookError { UNSUPPORTED, DRM, DAMAGED, TOO_LARGE, EMPTY, MISSING, NETWORK }
 
 class BookException(val error: BookError, detail: String = error.name, cause: Throwable? = null) :
     IOException(detail, cause)

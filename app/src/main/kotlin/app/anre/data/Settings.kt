@@ -142,9 +142,12 @@ data class AppSettings(
     val backgroundChecks: Boolean = false,
     val wifiOnly: Boolean = true,
     val checkHours: Int = 12,
+    /** Папки Google Диска и Dropbox, открытые по ссылке. */
+    val clouds: List<CloudFolder> = emptyList(),
     val lock: Boolean = false,
     // Новые версии приложения
     val autoUpdate: Boolean = false,
+    /** Папка Google Диска вместо страницы проекта. */
     val updateFolder: String = "",
     // Чтение вслух
     val ttsEngine: String = "",
@@ -171,6 +174,9 @@ data class AppSettings(
         val LEFT_HAND = listOf(TapAction.BOOKMARK, M, P, N, M, P, N, N, P)
     }
 }
+
+@Serializable
+data class CloudFolder(val link: String, val title: String = "")
 
 private object SettingsSerializer : Serializer<AppSettings> {
     override val defaultValue = AppSettings()

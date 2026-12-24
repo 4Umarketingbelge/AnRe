@@ -17,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -36,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -312,6 +315,7 @@ fun SettingsScreen() {
     var exporting by remember { mutableStateOf(true) }
     var restoring by remember { mutableStateOf<Uri?>(null) }
     var clearing by remember { mutableStateOf(false) }
+    var addCloud by remember { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
     fun say(t: String) { app.scope.launch { snackbar.showSnackbar(t) } }
     fun set(f: (AppSettings) -> AppSettings) = app.update(f)
@@ -381,9 +385,18 @@ fun SettingsScreen() {
                         IconAction(Icons.Default.Delete, R.string.remove) { app.scope.launch { val left = app.library.waitingIn(f); if (left.isEmpty()) leave(f) else leaving = f to left } }
                     }
                 }
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
+                s.clouds.forEach { c ->
+                    Row(Modifier.padding(start = 20.dp, end = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(c.title.ifBlank { c.link }, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // Скачанные книги уже в библиотеке и никуда не денутся.
+                        IconAction(Icons.Default.Delete, R.string.remove) { app.scope.launch { app.cloud.forget(c.link) }; set { it.copy(clouds = it.clouds - c) } }
+                    }
+                }
+                FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(pickFolder, enabled = !scanning) { Text(stringResource(R.string.add_whole_folder)) }
-                    if (s.folders.isNotEmpty()) Button({ app.scan(s.folders.map { it.toUri() }) }, enabled = !scanning) { Text(stringResource(R.string.scan)) }
+                    OutlinedButton({ addCloud = true }, enabled = !scanning) { Text(stringResource(R.string.cloud_add)) }
+                    if (s.folders.isNotEmpty() || s.clouds.isNotEmpty()) Button({ app.scan(s.folders.map { it.toUri() }, s.clouds.map { it.link }) }, enabled = !scanning) { Text(stringResource(R.string.scan)) }
                 }
                 ScanBar()
                 if (broken > 0) Hint(stringResource(R.string.broken_books, broken), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
@@ -461,6 +474,7 @@ fun SettingsScreen() {
             app.scope.launch { books.forEach { app.library.delete(it.id) }; leave(f) }
         }
     }
+    if (addCloud) CloudDialog { addCloud = false }
     if (clearing) ConfirmDialog(stringResource(R.string.clear_stats), stringResource(R.string.clear_stats_hint), stringResource(R.string.delete), { clearing = false }) { app.scope.launch { app.dao.clearSessions() } }
     if (licenses) Sheet({ licenses = false }) {
         val text = remember { context.assets.list("licenses").orEmpty().joinToString("\n\n———\n\n") { n -> context.assets.open("licenses/$n").bufferedReader().readText() } }

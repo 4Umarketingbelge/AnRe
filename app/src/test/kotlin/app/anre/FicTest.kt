@@ -213,7 +213,7 @@ class FicTest : UiTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Опции")
             rule.onNodeWithText("Опции").performClick(); await("Оформление")
-            for ((i, t) in listOf("Напоминать сюжет после перерыва", "Распознавать фандом", "Последняя версия на Диске").withIndex()) {
+            for ((i, t) in listOf("Напоминать сюжет после перерыва", "Распознавать фандом", "Обновление AnRe").withIndex()) {
                 seek(t); shot("48-options-$i")
             }
         }

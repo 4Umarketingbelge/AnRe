@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.AlertDialog
@@ -29,7 +32,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +50,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.anre.R
 import app.anre.app
+import app.anre.core.CloudLink
+import app.anre.data.CloudFolder
+import kotlinx.coroutines.launch
 
 /** Выбор папки: доступ сохраняется, поэтому новые книги потом находятся одним касанием. */
 @Composable
@@ -68,6 +76,7 @@ fun AddButton() {
     val files = rememberImporter()
     val folder = rememberFolderPicker()
     var open by remember { mutableStateOf(false) }
+    var cloud by remember { mutableStateOf(false) }
     Box {
         FilledTonalButton(
             { open = true }, contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
@@ -79,8 +88,48 @@ fun AddButton() {
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem({ Text(stringResource(R.string.pick_files)) }, { open = false; files() }, leadingIcon = { Icon(Icons.Default.FileOpen, null) })
             DropdownMenuItem({ Text(stringResource(R.string.add_whole_folder)) }, { open = false; folder() }, leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) })
+            DropdownMenuItem({ Text(stringResource(R.string.cloud_add)) }, { open = false; cloud = true }, leadingIcon = { Icon(Icons.Default.Cloud, null) })
         }
     }
+    if (cloud) CloudDialog { cloud = false }
+}
+
+/** Ссылка на папку Google Диска или Dropbox: книги скачаются вместе с вложенными папками. */
+@Composable
+fun CloudDialog(onDismiss: () -> Unit) {
+    val app = LocalContext.current.app
+    val s = LocalSettings.current
+    var link by remember { mutableStateOf("") }
+    var network by remember { mutableStateOf(s.network) }
+    val good = CloudLink.parse(link) != null
+    AlertDialog(
+        onDismiss, title = { Text(stringResource(R.string.cloud_add)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    link, { link = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.cloud_link)) }, singleLine = true, isError = link.isNotBlank() && !good,
+                    supportingText = if (link.isNotBlank() && !good) ({ Text(stringResource(R.string.cloud_bad_link)) }) else null,
+                )
+                Hint(stringResource(R.string.cloud_hint))
+                if (!s.network) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.allow_network), Modifier.weight(1f))
+                    Switch(network, { network = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                val url = link.trim()
+                val key = CloudLink.parse(url)?.key
+                onDismiss()
+                app.scope.launch {
+                    app.settings.updateData { o -> o.copy(network = true, clouds = if (o.clouds.any { CloudLink.parse(it.link)?.key == key }) o.clouds else o.clouds + CloudFolder(url)) }
+                    app.scan(emptyList(), listOf(url))
+                }
+            }, enabled = good && network) { Text(stringResource(R.string.add)) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** Ход добавления книг. Работа не зависит от экрана: с вкладки можно уйти. */
@@ -103,6 +152,7 @@ fun ScanBar() {
                 Hint(stringResource(R.string.scan_counts, s.added, s.duplicates))
                 if (s.running) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (s.lostFolders > 0) Hint(stringResource(R.string.folder_lost))
+                s.stopped?.let { Hint(networkDetails(LocalContext.current, it)) }
                 if (s.failedCount > 0) TextButton({ details = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.scan_failed, s.failedCount)) }
             }
             if (!s.running) IconAction(Icons.Default.Close, R.string.close) { app.library.scanSeen() }

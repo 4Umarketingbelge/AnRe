@@ -39,10 +39,16 @@ import app.anre.Route
 import app.anre.app
 import app.anre.core.BookException
 import app.anre.data.BadAddress
+import app.anre.data.CloudClosed
+import app.anre.data.NoSpace
 import app.anre.data.HttpError
 import app.anre.data.Insecure
 import app.anre.data.NetworkDisabled
 import app.anre.data.NotABook
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -53,8 +59,19 @@ fun networkMessage(c: Context, e: Exception): String = when (e) {
     is BadAddress -> c.getString(R.string.bad_address)
     is HttpError -> c.getString(R.string.http_error, e.code)
     is BookException -> c.getString(errorLabel(e.error))
-    else -> c.getString(R.string.network_failed)
+    is CloudClosed -> c.getString(R.string.cloud_closed)
+    is NoSpace -> c.getString(R.string.no_space)
+    is UnknownHostException -> c.getString(R.string.net_no_host)
+    is SocketTimeoutException -> c.getString(R.string.net_timeout)
+    is SSLException -> c.getString(R.string.net_ssl)
+    is IOException -> c.getString(R.string.net_broken)
+    // Сеть тут ни при чём: ошибка в самом приложении, и называть её надо своим именем.
+    else -> c.getString(R.string.net_bug)
 }
+
+/** То же сообщение и техническая причина под ним: по ней видно, что именно сломалось. */
+fun networkDetails(c: Context, e: Exception): String =
+    networkMessage(c, e) + if (e is NetworkDisabled || e is BadAddress || e is HttpError || e is BookException || e is Insecure || e is NotABook || e is CloudClosed || e is NoSpace) "" else "\n\n" + e.toString().take(300)
 
 @Composable
 fun SourcesScreen() {

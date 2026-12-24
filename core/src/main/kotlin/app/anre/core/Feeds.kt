@@ -115,7 +115,7 @@ object FeedParser {
     }
 
     fun searchUrl(template: String, query: String): String =
-        template.replace("{searchTerms}", java.net.URLEncoder.encode(query, "UTF-8")).replace(Regex("""\{[^}]*\?}"""), "")
+        template.replace("{searchTerms}", java.net.URLEncoder.encode(query, "UTF-8")).replace(Regex("""\{[^}]*\?\}"""), "")
 
     fun resolve(base: String, href: String): String =
         runCatching { URI(base).resolve(href.trim().replace(ILLEGAL) { "%%%02X".format(it.value[0].code) }).toString() }

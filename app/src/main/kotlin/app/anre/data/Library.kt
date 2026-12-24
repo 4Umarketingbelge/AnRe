@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flatMapMerge
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -180,7 +181,7 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
 
     data class ScanState(
         val seen: Int = 0, val added: Int = 0, val duplicates: Int = 0, val failed: List<Pair<String, BookError>> = emptyList(), val failedCount: Int = 0,
-        val lostFolders: Int = 0, val running: Boolean = true,
+        val lostFolders: Int = 0, val running: Boolean = true, val stopped: Exception? = null,
     )
 
     private val scanning = Mutex()
@@ -188,6 +189,41 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
     /** Ход обхода не привязан к экрану: можно уйти с вкладки и вернуться. */
     val scan: StateFlow<ScanState?> = _scan
     fun scanSeen() { if (_scan.value?.running == false) _scan.value = null }
+
+    /** Книги, которые приходят по одной, а не лежат в папке телефона. Ход виден там же, где и обход папок. */
+    inner class Intake internal constructor() {
+        private fun change(f: (ScanState) -> ScanState) = _scan.update { f(it ?: ScanState()) }
+
+        suspend fun add(file: File, name: String, folder: String) {
+            val r = import(file, name, folder = folder)
+            change { s ->
+                val bad = r.filterIsInstance<ImportResult.Failed>()
+                s.copy(
+                    seen = s.seen + 1, added = s.added + r.count { it is ImportResult.Added }, duplicates = s.duplicates + r.count { it is ImportResult.Duplicate },
+                    failedCount = s.failedCount + bad.size, failed = (s.failed + bad.map { it.name to it.error }).take(50),
+                )
+            }
+        }
+        /** Файл уже забирали раньше. */
+        fun known() = change { it.copy(seen = it.seen + 1) }
+        fun failed(name: String, why: BookError) = change { it.copy(seen = it.seen + 1, failedCount = it.failedCount + 1, failed = (it.failed + (name to why)).take(50)) }
+        fun lost() = change { it.copy(lostFolders = it.lostFolders + 1) }
+    }
+
+    /** Причина остановки остаётся в [scan]: работа идёт в фоне, и показать ошибку больше негде. */
+    suspend fun intake(block: suspend (Intake) -> Unit): ScanState = scanning.withLock {
+        _scan.value = ScanState()
+        try {
+            withContext(Dispatchers.IO) { block(Intake()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _scan.update { it?.copy(stopped = e) }
+        } finally {
+            _scan.update { it?.copy(running = false) }
+        }
+        _scan.value ?: ScanState(running = false)
+    }
 
     private class Doc(val uri: Uri, val name: String, val size: Long, val modified: Long, val folder: String)
     private class Looked(val doc: Doc, val found: List<Peek>, val error: BookError?)

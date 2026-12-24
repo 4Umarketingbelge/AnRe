@@ -28,12 +28,12 @@ import kotlinx.coroutines.flow.first
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Раз в сутки смотрит, не появилась ли в папке Диска новая версия, и ставит её, пока приложением не пользуются. */
+/** Раз в сутки смотрит, не появилась ли новая версия, и ставит её, пока приложением не пользуются. */
 class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext.app
         val s = app.settings.data.first()
-        if (!s.autoUpdate || s.updateFolder.isBlank()) return Result.success()
+        if (!s.autoUpdate) return Result.success()
         try {
             val found = app.updater.check(s.updateFolder) ?: return Result.success()
             val apk = app.updater.download(found)

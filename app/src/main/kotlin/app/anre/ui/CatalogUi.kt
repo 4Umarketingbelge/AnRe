@@ -119,7 +119,7 @@ fun FeedScreen(url: String, title: String) {
                 }
             }
             if (pages.loading) item(key = "loading") { Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) { CircularProgressIndicator() } }
-            pages.error?.let { e -> item(key = "error") { Empty(stringResource(R.string.network_failed), networkMessage(context, e)) { Button(pages::load) { Text(stringResource(R.string.retry)) } } } }
+            pages.error?.let { e -> item(key = "error") { Empty(stringResource(R.string.network_failed), networkDetails(context, e)) { Button(pages::load) { Text(stringResource(R.string.retry)) } } } }
             if (pages.entries.isEmpty() && pages.next == null) item(key = "empty") { Empty(stringResource(R.string.nothing_found), "") }
         }
     }
@@ -204,7 +204,7 @@ private fun CatalogSheet(e: FeedEntry, books: List<Book>, onClose: () -> Unit) {
             if (e.isBook && e.downloads.isEmpty()) Hint(stringResource(R.string.cat_formats_unknown, e.offers.map { typeName(it.type) }.distinct().joinToString(", ")))
             val trouble = files.firstNotNullOfOrNull { f -> catalog.failed[f.url]?.let { f to it } }
             if (trouble != null && !busy) {
-                Text(networkMessage(context, trouble.second), color = MaterialTheme.colorScheme.error)
+                Text(networkDetails(context, trouble.second), color = MaterialTheme.colorScheme.error)
                 if (trouble.second is Insecure) OutlinedButton({ get(trouble.first, insecure = true) }) { Text(stringResource(R.string.cat_insecure_go)) }
             }
             message?.let { Hint(it) }

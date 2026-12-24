@@ -320,4 +320,5 @@ fun errorLabel(e: BookError) = when (e) {
     BookError.TOO_LARGE -> R.string.error_too_large
     BookError.EMPTY -> R.string.error_empty
     BookError.MISSING -> R.string.error_missing
+    BookError.NETWORK -> R.string.error_network
 }

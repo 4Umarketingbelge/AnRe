@@ -20,6 +20,7 @@ import java.net.URLDecoder
 import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class NetworkDisabled : IOException("network is off")
@@ -37,18 +38,20 @@ class Http(
 ) {
     class Download(val file: File, val name: String, val type: String, val url: String)
 
-    suspend fun get(rawUrl: String, to: File, limit: Long, insecure: Boolean = false): Download = withContext(Dispatchers.IO) {
+    suspend fun get(rawUrl: String, to: File, limit: Long, insecure: Boolean = false, patience: Int = 30_000): Download = withContext(Dispatchers.IO) {
         if (!allowed()) throw NetworkDisabled()
         fun address(raw: String) = (if (insecure && UrlPolicy.isWeb(raw.trim())) raw.trim() else UrlPolicy.normalize(raw)) ?: throw BadAddress()
         var plain = UrlPolicy.isWeb(rawUrl.trim())
         var url = address(rawUrl)
         repeat(6) {
             val c = open(url)
+            // Дочитанное соединение остаётся открытым для следующего запроса: каталог с обложками не должен выглядеть для сайта как атака.
+            var clean = false
             try {
                 // Перенаправления проходят ту же проверку, что и исходный адрес.
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 15_000
-                c.readTimeout = 30_000
+                c.readTimeout = patience
                 c.setRequestProperty("User-Agent", "AnRe/3.0")
                 val code = try { c.responseCode } catch (e: IOException) {
                     throw if (plain && url.startsWith("https:", ignoreCase = true) && e !is UnknownHostException) Insecure() else e
@@ -56,16 +59,18 @@ class Http(
                 if (code in 300..399) {
                     val next = c.getHeaderField("Location") ?: throw HttpError(code)
                     FeedParser.resolve(url, next).let { plain = UrlPolicy.isWeb(it); url = address(it) }
+                    clean = runCatching { c.inputStream.use { it.copyLimited(java.io.ByteArrayOutputStream(), 16 * 1024) } }.isSuccess
                     return@repeat
                 }
                 if (code != 200) throw HttpError(code)
                 val expected = c.contentLengthLong
                 val got = c.inputStream.use { s -> to.outputStream().use { s.copyLimited(it, limit) } }
                 if (expected >= 0 && got < expected) throw IOException("connection lost")
+                clean = true
                 val type = c.contentType.orEmpty()
                 return@withContext Download(to, fileName(c.getHeaderField("Content-Disposition"), url, type), type, url)
             } finally {
-                c.disconnect()
+                if (!clean) c.disconnect()
             }
         }
         throw IOException("too many redirects")
@@ -129,7 +134,14 @@ class Sources(private val library: Library, private val http: Http) {
         } finally { temp.delete() }
     }
 
-    suspend fun feed(url: String): Feed {
+    /** Короткий обрыв связи — не повод показывать ошибку: раздел запрашивается ещё раз. */
+    suspend fun feed(url: String): Feed = try { read(url) } catch (e: IOException) {
+        if (e is HttpError || e is NetworkDisabled || e is BadAddress || e is Insecure || e is UnknownHostException) throw e
+        delay(1_000)
+        read(url)
+    }
+
+    private suspend fun read(url: String): Feed {
         val temp = library.files.temp()
         return try {
             val d = http.get(url, temp, 8L * 1024 * 1024)

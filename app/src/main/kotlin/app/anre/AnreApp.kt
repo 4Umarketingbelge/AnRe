@@ -14,6 +14,7 @@ import app.anre.data.Backup
 import app.anre.data.Book
 import app.anre.data.BookFiles
 import app.anre.data.Catalog
+import app.anre.data.Cloud
 import app.anre.data.Http
 import app.anre.data.Library
 import app.anre.data.MoonImport
@@ -21,6 +22,7 @@ import app.anre.data.Sources
 import app.anre.data.Updater
 import app.anre.data.settingsStore
 import app.anre.work.CheckWorker
+import app.anre.work.CloudWorker
 import app.anre.work.PrepareWorker
 import app.anre.work.UpdateWorker
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -58,6 +60,9 @@ class AnreApp : Application(), Configuration.Provider {
     val library by lazy { Library(this, dao, files) { settings.data.first().autoFandom } }
     val http by lazy { Http(this) { settings.data.first().network } }
     val sources by lazy { Sources(library, http) }
+    val cloud by lazy {
+        Cloud(library, http) { link, title -> settings.updateData { s -> s.copy(clouds = s.clouds.map { if (it.link == link) it.copy(title = title) else it }) } }
+    }
     val catalog by lazy { Catalog(sources, scope, cacheDir) }
     val updater by lazy { Updater(this, Http(this) { true }) }
     val moon by lazy { MoonImport(this, library) }
@@ -71,9 +76,11 @@ class AnreApp : Application(), Configuration.Provider {
     fun prepare() = PrepareWorker.start(this)
 
     /** Ищет книги в папках и ставит их на полку; перенос в библиотеку продолжается в фоне. */
-    fun scan(trees: List<Uri>) {
+    fun scan(trees: List<Uri>, clouds: List<String> = emptyList()) {
         scope.launch {
-            library.scanFolders(trees)
+            // По очереди: одновременно обход идёт только один.
+            if (trees.isNotEmpty()) library.scanFolders(trees)
+            if (clouds.isNotEmpty()) CloudWorker.start(this@AnreApp, clouds)
             if (settings.data.first().keepCopies) prepare()
         }
     }
@@ -87,7 +94,7 @@ class AnreApp : Application(), Configuration.Provider {
             if (dao.nextToPrepare(0) != null) PrepareWorker.start(this@AnreApp)
         }
         scope.launch {
-            settings.data.map { Pair(it.autoUpdate && it.updateFolder.isNotBlank(), it.wifiOnly) }.distinctUntilChanged()
+            settings.data.map { Pair(it.autoUpdate, it.wifiOnly) }.distinctUntilChanged()
                 .collect { (on, wifi) -> UpdateWorker.schedule(this@AnreApp, on, wifi) }
         }
         scope.launch {

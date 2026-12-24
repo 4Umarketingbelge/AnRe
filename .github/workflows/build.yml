@@ -66,6 +66,33 @@ jobs:
           name: AnRe-apk
           path: out/*.apk
 
+  # Отсюда приложение берёт обновления. Выкладываем только подписанные сборки, прошедшие тесты.
+  release:
+    name: Выпуск
+    needs: [test, apk]
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      SIGNED: ${{ secrets.ANRE_KEYSTORE_BASE64 != '' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.SIGNED == 'true'
+      - uses: actions/download-artifact@v4
+        if: env.SIGNED == 'true'
+        with:
+          name: AnRe-apk
+          path: out
+      - name: Выложить новую версию
+        if: env.SIGNED == 'true'
+        run: |
+          apk=$(ls out/AnRe-*.apk)
+          name=$(basename "$apk" .apk)
+          gh release create "$name" "$apk" --target "$GITHUB_SHA" --title "$name" --notes-file CHANGES.md --latest
+
   drive:
     name: Google Диск
     needs: [test, apk]

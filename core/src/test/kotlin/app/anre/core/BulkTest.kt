@@ -134,10 +134,36 @@ class BulkTest {
     @Test fun findsNewestBuildInDriveFolder() {
         val html = listOf("AnRe-3.0.0-alpha02-30102.apk" to "AAAAAAAAAAAA", "AnRe-3.0.0-alpha02-30117.apk" to "BBBBBBBBBBBB", "Другое-99999.apk" to "CCCCCCCCCCCC", "заметки.txt" to "DDDDDDDDDDDD")
             .joinToString("") { (n, id) -> """<div class="flip-entry" id="entry-$id"><a href="https://drive.google.com/file/d/$id/view?usp=drive_web"><div class="flip-entry-title">$n</div></a></div>""" }
-        val files = DriveFolder.parse("<html><body>$html</body></html>")
-        assertEquals("BBBBBBBBBBBB", DriveFolder.newest(files, 30102)?.id)
+        val files = DriveFolder.list("<html><body>$html</body></html>").files
+        assertEquals(DriveFolder.fileUrl("BBBBBBBBBBBB"), DriveFolder.newest(files, 30102)?.url)
         assertNull(DriveFolder.newest(files, 30117))
         assertEquals("1AbC_def-GHIjk", DriveFolder.id("https://drive.google.com/drive/folders/1AbC_def-GHIjk?usp=sharing"))
         assertNull(DriveFolder.id("https://example.com/"))
+    }
+
+    @Test fun readsNestedDriveFolders() {
+        val l = DriveFolder.list(
+            """<html><head><title>Книги</title></head><body><div class="flip-entry"><a href="https://drive.google.com/drive/folders/1oow464Z4Et95RAwtRZn6"><div class="flip-entry-title">Фанфики</div></a></div>
+            <div class="flip-entry"><a href="https://drive.google.com/file/d/15bpMH3clXwBJf9cdG/view?usp=drive_web"><div class="flip-entry-title">Маяк.fb2</div></a></div>
+            <div class="flip-entry"><a href="https://docs.google.com/document/d/1xxxxxxxxxxxx/edit"><div class="flip-entry-title">Черновик</div></a></div></body></html>""",
+        )
+        assertEquals("Книги", l.title)
+        assertEquals(listOf(DriveFile("1oow464Z4Et95RAwtRZn6", "Фанфики", true), DriveFile("15bpMH3clXwBJf9cdG", "Маяк.fb2")), l.files)
+    }
+
+    @Test fun understandsCloudLinks() {
+        assertEquals(CloudLink.Drive("1oow464Z4Et95RAwtRZn6"), CloudLink.parse(" https://drive.google.com/drive/u/0/folders/1oow464Z4Et95RAwtRZn6?usp=sharing "))
+        assertEquals(CloudLink.Drive("1oow464Z4Et95RAwtRZn6"), CloudLink.parse("drive.google.com/open?id=1oow464Z4Et95RAwtRZn6"))
+        assertEquals(CloudLink.Dropbox("https://www.dropbox.com/scl/fo/abc/Hash?rlkey=k1&st=x&dl=1", true), CloudLink.parse("https://www.dropbox.com/scl/fo/abc/Hash?rlkey=k1&st=x&dl=0"))
+        assertEquals(CloudLink.Dropbox("https://www.dropbox.com/sh/abc/Hash?dl=1", true), CloudLink.parse("https://www.dropbox.com/sh/abc/Hash"))
+        assertEquals("dropbox:https://www.dropbox.com/scl/fo/abc/Hash", CloudLink.parse("https://dropbox.com/scl/fo/abc/Hash?rlkey=другой".replace("другой", "k2"))?.key)
+        // Адрес из строки браузера открыт только владельцу.
+        for (bad in listOf("", "привет", "https://www.dropbox.com/home/Книги", "https://example.com/drive.google.com/drive/folders/1oow464Z4Et95RAwtRZn6", "https://drive.google.com/drive/my-drive")) assertNull(CloudLink.parse(bad), bad)
+    }
+
+    @Test fun findsNewestRelease() {
+        val json = """{"tag_name":"v3","body":"Что нового","assets":[{"name":"AnRe-3.0.0-alpha04-30105.apk","size":1,"browser_download_url":"https://github.com/x/y/releases/download/v3/AnRe-3.0.0-alpha04-30105.apk"},{"name":"notes.txt","browser_download_url":"https://github.com/n"}]}"""
+        assertEquals(AppRelease("AnRe-3.0.0-alpha04-30105.apk", 30105, "https://github.com/x/y/releases/download/v3/AnRe-3.0.0-alpha04-30105.apk", "Что нового"), Releases.newest(json, 30104))
+        assertNull(Releases.newest(json, 30105))
     }
 }

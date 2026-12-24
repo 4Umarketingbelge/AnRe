@@ -99,7 +99,7 @@ class Catalog(private val sources: Sources, private val scope: CoroutineScope, c
     }
 
     private val covers = File(cacheDir, "covers")
-    private val gate = Semaphore(4)
+    private val gate = Semaphore(2)
     private val missing = ConcurrentHashMap.newKeySet<String>()
 
     init {

@@ -9,8 +9,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import app.anre.BuildConfig
-import app.anre.core.DriveFile
+import app.anre.core.AppRelease
 import app.anre.core.DriveFolder
+import app.anre.core.Releases
 import app.anre.core.TextDecoder
 import app.anre.work.UpdateReceiver
 import kotlinx.coroutines.Dispatchers
@@ -22,28 +23,38 @@ import java.io.IOException
 /** Папка не открыта по ссылке либо в ней лежит не наша программа. */
 class UpdateRejected(val closed: Boolean) : IOException(if (closed) "folder is closed" else "foreign package")
 
-/** Новые версии приложения из папки Google Диска. Обращается только туда и только по просьбе читателя. */
+/** Новые версии приложения со страницы проекта в GitHub или из папки Google Диска. Обращается только туда и только по просьбе читателя. */
 class Updater(private val context: Context, private val http: Http) {
     private val dir get() = File(context.cacheDir, "update").apply { mkdirs() }
 
-    /** null — установлена последняя версия. */
-    suspend fun check(link: String): DriveFile? {
+    /** null — установлена последняя версия. Пустой [link] — страница проекта. */
+    suspend fun check(link: String): AppRelease? {
+        if (link.isBlank()) return latest()
         val id = DriveFolder.id(link) ?: throw BadAddress()
         val page = File(dir, "list.html")
         try {
             val d = try { http.get(DriveFolder.listUrl(id), page, 4L * 1024 * 1024) } catch (e: HttpError) { if (e.code in 400..404) throw UpdateRejected(true) else throw e }
             // Закрытая папка отправляет на страницу входа.
             if ("accounts.google.com" in d.url) throw UpdateRejected(true)
-            return withContext(Dispatchers.Default) { DriveFolder.newest(DriveFolder.parse(TextDecoder.decode(page.readBytes())), BuildConfig.VERSION_CODE) }
+            return withContext(Dispatchers.Default) { DriveFolder.newest(DriveFolder.list(TextDecoder.decode(page.readBytes())).files, BuildConfig.VERSION_CODE) }
         } finally { page.delete() }
     }
 
-    suspend fun download(f: DriveFile): File = withContext(Dispatchers.IO) {
+    private suspend fun latest(): AppRelease? {
+        val page = File(dir, "latest.json")
+        try {
+            // Закрытый проект для посторонних выглядит несуществующим.
+            try { http.get(Releases.LATEST, page, 4L * 1024 * 1024) } catch (e: HttpError) { throw if (e.code == 404) UpdateRejected(true) else e }
+            return try { Releases.newest(page.readText(), BuildConfig.VERSION_CODE) } catch (e: IllegalArgumentException) { throw IOException("bad answer", e) }
+        } finally { page.delete() }
+    }
+
+    suspend fun download(f: AppRelease): File = withContext(Dispatchers.IO) {
         val apk = File(dir, "${f.build}.apk")
         if (!apk.exists()) {
             dir.listFiles()?.forEach { it.delete() }
             val part = File(dir, "part")
-            http.get(DriveFolder.fileUrl(f.id), part, 300L * 1024 * 1024)
+            http.get(f.url, part, 300L * 1024 * 1024)
             if (!part.renameTo(apk)) throw IOException("rename")
         }
         if (!trusted(apk)) { apk.delete(); throw UpdateRejected(false) }
