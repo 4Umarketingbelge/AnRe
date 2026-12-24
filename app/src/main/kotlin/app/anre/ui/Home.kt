@@ -64,7 +64,6 @@ import app.anre.data.HomeBlock
 import app.anre.data.ImportResult
 import app.anre.data.Session
 import app.anre.reader.Sheet
-import app.anre.reader.nextInSeries
 import java.text.DateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -75,7 +74,9 @@ import app.anre.core.Suggestion
 import app.anre.core.Taste
 import app.anre.core.TasteField
 import app.anre.core.Traits
-import app.anre.reader.previousInSeries
+import app.anre.reader.SeriesOrder
+import app.anre.data.Shelf
+import app.anre.data.ShelfBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -120,12 +121,20 @@ fun HomeScreen() {
     val folder = rememberFolderPicker()
     var picking by remember { mutableStateOf(false) }
     var arrange by remember { mutableStateOf(false) }
-    val books = all ?: return
+    val shelves by app.dao.shelves().collectAsState(emptyList())
+    val links by app.dao.shelfBooks().collectAsState(emptyList())
     val stats = remember(sessions) { sessions.stats() }
-    val forYou by produceState(emptyList<Pair<Book, Suggestion>>(), books) { value = withContext(Dispatchers.Default) { forYou(books) } }
     val wpm = remember(sessions) { ReadingStats.wordsPerMinute(sessions.map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
 
+    val books = all
+    // Большая библиотека читается не мгновенно, а открыть начатую книгу хочется сразу.
+    val last by produceState<Book?>(null) { value = app.dao.lastOpened()?.takeIf { it.status !in setOf(BookStatus.FINISHED, BookStatus.DROPPED) } }
+    val rows by produceState(HomeRows(), books, shelves, links) { value = if (books == null) HomeRows() else withContext(Dispatchers.Default) { HomeRows.of(books, shelves, links) } }
+    val forYou = rows.forYou
+
+    // Экран один и тот же до и после загрузки: иначе открытое меню закрылось бы само.
     TabScreen(stringResource(R.string.app_name), actions = { AddButton() }) { m ->
+        if (books == null) { Column(m) { last?.let { Current(it, wpm) } }; return@TabScreen }
         if (books.isEmpty()) {
             Column(m) { ScanBar(); Box(Modifier.fillMaxSize(), Alignment.Center) { EmptyLibrary(add, folder) } }
             return@TabScreen
@@ -147,10 +156,14 @@ fun HomeScreen() {
             for (block in s.homeBlocks.filter { it !in s.hiddenHome }) when (block) {
                 HomeBlock.FOR_YOU -> shelf(R.string.home_for_you, forYou.map { it.first }, null, { b -> forYou.first { it.first.id == b.id }.second.let { s -> stringResource(reasonLabel(s.field), if (s.field == TasteField.AUTHOR) s.because else s.value, s.because) } }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.RECENT -> shelf(R.string.home_recent, books.filter { it.openedAt != null }.take(12), { nav.library(LibraryFilter()) }) { nav.read(it.id) }
-                HomeBlock.ADDED -> shelf(R.string.home_added, books.sortedByDescending { it.addedAt }.take(12), { nav.library(LibraryFilter(sort = SortBy.ADDED)) }) { nav.open(Route.Card(it.id)) }
+                HomeBlock.ADDED -> shelf(R.string.home_added, rows.added, { nav.library(LibraryFilter(sort = SortBy.ADDED)) }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.PLANNED -> shelf(R.string.home_planned, books.filter { it.status == BookStatus.PLANNED }.take(12), { nav.library(LibraryFilter(BookStatus.PLANNED)) }) { nav.open(Route.Card(it.id)) }
-                HomeBlock.FANDOMS -> item { FandomStrip(books) }
-                HomeBlock.SERIES -> shelf(R.string.home_series, books.filter { it.status == BookStatus.FINISHED }.mapNotNull { nextInSeries(books, it) }.filter { it.openedAt == null }.distinctBy { it.id }.take(12), null) { nav.open(Route.Card(it.id)) }
+                HomeBlock.FANDOMS -> item { FandomStrip(rows.fandoms) }
+                HomeBlock.SMART -> rows.smart.forEach { (sh, list) -> shelf({ "✦ " + sh.name }, list, { sh.filter?.let(nav::library) }) { nav.open(Route.Card(it.id)) } }
+                HomeBlock.SERIES -> shelf(R.string.home_series, rows.next, null) { nav.open(Route.Card(it.id)) }
+                HomeBlock.QUOTE -> item { QuoteOfDay() }
+                HomeBlock.AUDIO -> item { AudioShelfRow() }
+                HomeBlock.WORDS -> item { WordsDue() }
                 HomeBlock.UPDATES -> {
                     val fresh = books.filter { it.pending || it.newChapters > 0 }
                     if (fresh.isNotEmpty()) {
@@ -175,7 +188,7 @@ fun HomeScreen() {
             item { TextButton({ arrange = true }, Modifier.padding(start = 8.dp, top = 16.dp)) { Icon(Icons.Default.Dashboard, null, Modifier.padding(end = 8.dp)); Text(stringResource(R.string.arrange_home)) } }
         }
     }
-    if (picking) PickSheet(books, wpm) { picking = false }
+    if (picking) PickSheet(books.orEmpty(), wpm) { picking = false }
     if (arrange) Sheet({ arrange = false }) {
         Section(stringResource(R.string.arrange_home))
         s.homeBlocks.forEachIndexed { i, b ->
@@ -201,8 +214,28 @@ private fun reasonLabel(f: TasteField) = when (f) {
 
 private fun Book.traits() = Traits(id, title, author, fandom, pairing, characters, tags, genre)
 
+/** Ряды главной, которые требуют прохода по всей библиотеке. Считаются в стороне от экрана. */
+class HomeRows(
+    val forYou: List<Pair<Book, Suggestion>> = emptyList(), val next: List<Book> = emptyList(), val added: List<Book> = emptyList(),
+    val fandoms: List<Pair<String, List<Book>>> = emptyList(), val smart: List<Pair<Shelf, List<Book>>> = emptyList(),
+) {
+    companion object {
+        fun of(books: List<Book>, shelves: List<Shelf>, links: List<ShelfBook>): HomeRows {
+            val order = SeriesOrder(books)
+            val pairs = links.mapTo(HashSet()) { it.shelfId to it.bookId }
+            val now = System.currentTimeMillis()
+            return HomeRows(
+                forYou(books, order = order),
+                books.filter { it.status == BookStatus.FINISHED }.mapNotNull(order::next).filter { it.openedAt == null }.distinctBy { it.id }.take(12),
+                books.sortedByDescending { it.addedAt }.take(12), byFandom(books).take(12),
+                shelves.mapNotNull { sh -> sh.filter?.let { f -> sh to books.filter { f.matches(it, "", pairs, now) }.sort(f.sort).take(12) } },
+            )
+        }
+    }
+}
+
 /** Непрочитанное с полки, похожее на то, что понравилось. */
-fun forYou(books: List<Book>, limit: Int = 12): List<Pair<Book, Suggestion>> {
+fun forYou(books: List<Book>, limit: Int = 12, order: SeriesOrder = SeriesOrder(books)): List<Pair<Book, Suggestion>> {
     val read = books.mapNotNull { b ->
         val like = when {
             b.rating in 1..2 -> -1.0
@@ -215,7 +248,7 @@ fun forYou(books: List<Book>, limit: Int = 12): List<Pair<Book, Suggestion>> {
     }
     val fresh = books.filter { it.status in setOf(BookStatus.NEW, BookStatus.PLANNED) && it.openedAt == null && it.problem.isEmpty() && it.rating == 0 }
         // Третий том раньше первого никому не нужен.
-        .filter { b -> b.series.isBlank() || (b.seriesIndex ?: 1.0) <= 1.0 || previousInSeries(books, b)?.status == BookStatus.FINISHED }
+        .filter { b -> b.series.isBlank() || (b.seriesIndex ?: 1.0) <= 1.0 || order.previous(b)?.status == BookStatus.FINISHED }
     val byId = fresh.associateBy { it.id }
     return Taste.suggest(read, fresh.map { it.traits() }, limit).map { byId.getValue(it.id) to it }
 }
@@ -229,11 +262,18 @@ private fun homeLabel(b: HomeBlock) = when (b) {
     HomeBlock.PLANNED -> R.string.home_planned
     HomeBlock.ADDED -> R.string.home_added
     HomeBlock.STATS -> R.string.reading_today
+    HomeBlock.QUOTE -> R.string.quote_day
+    HomeBlock.WORDS -> R.string.words_training
+    HomeBlock.SMART -> R.string.smart_shelves
+    HomeBlock.AUDIO -> R.string.audiobooks
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.shelf(title: Int, books: List<Book>, onAll: (() -> Unit)?, note: (@Composable (Book) -> String)? = null, onOpen: (Book) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.shelf(title: Int, books: List<Book>, onAll: (() -> Unit)?, note: (@Composable (Book) -> String)? = null, onOpen: (Book) -> Unit) =
+    shelf({ stringResource(title) }, books, onAll, note, onOpen)
+
+private fun androidx.compose.foundation.lazy.LazyListScope.shelf(title: @Composable () -> String, books: List<Book>, onAll: (() -> Unit)?, note: (@Composable (Book) -> String)? = null, onOpen: (Book) -> Unit) {
     if (books.isEmpty()) return
-    item { ShelfTitle(stringResource(title), onAll) }
+    item { ShelfTitle(title(), onAll) }
     item {
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             items(books, key = { it.id }) { b ->

@@ -128,10 +128,11 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import app.anre.tts.PlayerService
 
 val MARK_COLORS = listOf(0xFFE3BE78, 0xFFA796D0, 0xFF7DB88F, 0xFF76A9D8, 0xFFDC7F78).map(::Color)
 
-enum class Panel { NONE, RECAP, CAST, CONTENTS, STYLE, SEARCH, SPEECH, AUTO, AUTHOR, CLEAN, BEFORE }
+enum class Panel { NONE, RECAP, CAST, CONTENTS, STYLE, SEARCH, SPEECH, AUTO, AUTHOR, CLEAN, BEFORE, LISTEN, PAIR, SOUND }
 
 @Composable
 fun ReaderScreen(bookId: String, start: Anchor?, onClose: () -> Unit, onOpenBook: (String) -> Unit) {
@@ -238,6 +239,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
         value = previousInSeries(app.dao.allBooks(), model.volumes.first().book)?.takeIf { it.ready && !it.bookFormat.isPaged && (it.status == BookStatus.FINISHED || it.progress > 0.5f) }
         if (s.recap && value != null && panel == Panel.NONE && model.book.openedAt == null && model.position == Anchor()) panel = Panel.BEFORE
     }
+    val recorded by produceState(false, model.book.id) { value = app.dao.audioOf(model.book.id) != null }
     var who by remember { mutableStateOf<String?>(null) }
     var selection by remember { mutableStateOf<Selection?>(null) }
     var footnote by remember { mutableStateOf<String?>(null) }
@@ -317,7 +319,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
 
     // Кнопки громкости листают, пока книга не звучит вслух.
     val volume by rememberUpdatedState { up: Boolean ->
-        if (!s.volumeKeys || speaking?.playing == true || panel != Panel.NONE || locked) false else { view.turn(if (up) -1 else 1); true }
+        if (!s.volumeKeys || speaking?.playing == true || PlayerService.state.value?.playing == true || panel != Panel.NONE || locked) false else { view.turn(if (up) -1 else 1); true }
     }
     DisposableEffect(Unit) {
         val a = context as? MainActivity
@@ -509,6 +511,9 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
                             @Composable fun Go(label: Int, to: Panel) = DropdownMenuItem({ Text(stringResource(label)) }, { more = false; chrome = false; panel = to })
                             Go(R.string.recap_title, Panel.RECAP)
                             if (previous != null) Go(R.string.before_title, Panel.BEFORE)
+                            if (recorded) Go(R.string.listen_record, Panel.LISTEN)
+                            Go(R.string.pair_title, Panel.PAIR)
+                            Go(R.string.sounds, Panel.SOUND)
                         }
                     }
                     IconAction(Icons.Default.Lock, R.string.lock_touch) { chrome = false; locked = true; flash(context.getString(R.string.touch_locked)) }
@@ -614,6 +619,14 @@ else all.filter { it.series.trim().equals(series.trim(), true) }.sortedWith(comp
 private fun neighbour(all: List<Book>, b: Book, step: Int): Book? = seriesVolumes(all, b.series).let { v -> v.getOrNull(v.indexOfFirst { it.id == b.id }.takeIf { it >= 0 }?.plus(step) ?: -1) }
 fun nextInSeries(all: List<Book>, b: Book): Book? = neighbour(all, b, 1)
 fun previousInSeries(all: List<Book>, b: Book): Book? = neighbour(all, b, -1)
+
+/** Порядок томов сразу для всей полки: на тысячах книг искать соседей по одной слишком долго. */
+class SeriesOrder(all: List<Book>) {
+    private val series = all.filter { it.series.isNotBlank() }.groupBy { it.series.trim().lowercase() }.mapValues { (_, l) -> l.sortedWith(compareBy({ it.seriesIndex ?: Double.MAX_VALUE }, { it.title })) }
+    private val place = HashMap<String, Pair<List<Book>, Int>>().apply { series.values.forEach { l -> l.forEachIndexed { i, b -> put(b.id, l to i) } } }
+    fun next(b: Book): Book? = place[b.id]?.let { (l, i) -> l.getOrNull(i + 1) }
+    fun previous(b: Book): Book? = place[b.id]?.let { (l, i) -> l.getOrNull(i - 1) }
+}
 
 /** Тома для чтения подряд: без страничных форматов и без вторых экземпляров того же тома. */
 fun joinedVolumes(all: List<Book>, b: Book): List<Book> {

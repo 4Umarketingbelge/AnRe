@@ -46,6 +46,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import app.anre.core.WordIndex
 
 sealed interface ImportResult {
     data class Added(val book: Book) : ImportResult
@@ -233,7 +234,7 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
         _scan.value ?: ScanState(running = false)
     }
 
-    private class Doc(val uri: Uri, val name: String, val size: Long, val modified: Long, val folder: String)
+    internal class Doc(val uri: Uri, val name: String, val size: Long, val modified: Long, val folder: String)
     private class Looked(val doc: Doc, val found: List<Peek>, val error: BookError?)
 
     /**
@@ -340,7 +341,7 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
         return x == hashOf(b)
     }
 
-    private fun documents(trees: List<Uri>, onLost: () -> Unit): Flow<Doc> = flow {
+    internal fun documents(trees: List<Uri>, ext: Set<String> = BookParser.IMPORT_EXT, onLost: () -> Unit): Flow<Doc> = flow {
         val seen = HashSet<String>()
         for (tree in trees) {
             val queue = ArrayDeque<Pair<String, String>>()
@@ -357,7 +358,7 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
                             val id = c.getString(0) ?: continue
                             val name = c.getString(1) ?: continue
                             if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) { if (!name.startsWith(".")) queue += id to "$path/$name".trim('/') }
-                            else if (BookParser.extension(name) in BookParser.IMPORT_EXT) {
+                            else if (BookParser.extension(name) in ext) {
                                 found += Doc(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, if (c.isNull(3)) -1 else c.getLong(3), if (c.isNull(4)) 0 else c.getLong(4), path)
                             }
                         }
@@ -553,6 +554,7 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
         writing.withLock {
             dao.deleteBook(id)
             dao.deleteNotesOf(id)
+            dao.forgetText(id)
             dao.unlinkBook(id)
             files.delete(id)
         }
@@ -607,6 +609,8 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
         }
         dao.saveNotes(rebound)
         dao.moveSessions(drop.id, keep.id)
+        // Места, совмещённые вручную, верны и для второго экземпляра того же текста.
+        dao.moveAudio(drop.id, keep.id)
         dao.allShelfBooks().filter { it.bookId == drop.id }.forEach { dao.link(it.copy(bookId = keep.id)) }
         edit(keep.id) {
             it.copy(
@@ -718,23 +722,57 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
 
     // --- Поиск по содержимому ---
 
+    /**
+     * Сначала по указателям: книга, где слова нет, стоит двух коротких чтений, поэтому вся библиотека проходит за секунды.
+     * Точная строка может стоять и внутри слова, так что без форм слов вторым проходом просматриваются и остальные главы.
+     */
     fun searchContent(query: Query, books: List<Book>): Flow<ContentHit> = flow {
-        for (b in books) {
-            if (b.bookFormat.isPaged || !b.ready) continue
-            currentCoroutineContext().ensureActive()
-            var perBook = 0
-            val content = files.content(b.id)
-            for (c in 0 until b.chapters) {
-                if (perBook >= HITS_PER_BOOK) break
+        if (query.isEmpty) return@flow
+        val found = HashMap<String, Int>()
+        val seen = HashMap<String, Set<Int>>()
+        suspend fun look(b: Book, content: File, chapters: Iterable<Int>, quick: Boolean) {
+            for (c in chapters) {
+                if ((found[b.id] ?: 0) >= HITS_PER_BOOK) return
+                currentCoroutineContext().ensureActive()
+                if (quick && files.rawChapter(content, c)?.let(query::mayContain) != true) continue
                 val chapter = runCatching { files.chapter(content, c) }.getOrNull() ?: continue
                 for ((i, block) in chapter.blocks.withIndex()) {
                     val hit = query.find(block.text).firstOrNull() ?: continue
                     emit(hit(b, c, i, block.text, hit))
-                    if (++perBook >= HITS_PER_BOOK) break
+                    if (found.merge(b.id, 1, Int::plus)!! >= HITS_PER_BOOK) return
                 }
             }
         }
+        val texts = books.filter { !it.bookFormat.isPaged && it.ready }
+        for (b in texts) {
+            currentCoroutineContext().ensureActive()
+            val content = files.content(b.id)
+            if (query.hashes.isEmpty()) continue
+            var at = WordIndex.find(files.wordIndex(content), query.hashes)
+            if (at == null) {
+                if (!query.indexed) continue
+                // Книга от прежней версии: указатель делаем сейчас, в следующий раз он уже будет.
+                try { indexWords(b.id) } catch (e: IOException) { continue }
+                at = WordIndex.find(files.wordIndex(content), query.hashes)
+            }
+            look(b, content, at ?: (0 until b.chapters), quick = false)
+            if (at != null) seen[b.id] = at.toSet()
+        }
+        if (!query.indexed) for (b in texts) look(b, files.content(b.id), (0 until b.chapters) - seen[b.id].orEmpty(), quick = true)
     }.flowOn(Dispatchers.IO)
+
+    private suspend fun indexWords(id: String) = files.buildWordIndex(files.content(id)) { replace -> writing.withLock { replace() } }
+
+    suspend fun needsIndex(): Boolean = withContext(Dispatchers.IO) { dao.textIds().any { !files.wordIndex(files.content(it)).exists() } }
+
+    /** Делает указатели книгам, у которых их нет. */
+    suspend fun indexAll() = withContext(Dispatchers.IO) {
+        for (id in dao.textIds()) {
+            if (files.wordIndex(files.content(id)).exists()) continue
+            if (!enoughSpace()) break
+            try { indexWords(id) } catch (e: IOException) { /* Повреждённую книгу поиск просмотрит как раньше. */ }
+        }
+    }
 
     companion object {
         private const val HITS_PER_BOOK = 5

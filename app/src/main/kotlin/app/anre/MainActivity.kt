@@ -96,6 +96,14 @@ import app.anre.ui.OpeningCover
 import app.anre.work.WebWorker
 import app.anre.ui.DictionariesScreen
 import app.anre.work.SyncWorker
+import app.anre.ui.FindVolumeScreen
+import app.anre.ui.TrainingScreen
+import app.anre.ui.AudiobooksScreen
+import app.anre.ui.ListenScreen
+import app.anre.ui.ListeningBar
+import app.anre.reader.PairScreen
+import app.anre.ui.LanScreen
+import app.anre.ui.LanTakeScreen
 
 @Serializable
 sealed interface Route {
@@ -105,7 +113,14 @@ sealed interface Route {
     @Serializable data class Series(val name: String) : Route
     @Serializable data class Feed(val url: String, val title: String) : Route
     @Serializable data class Diff(val id: String) : Route
+    @Serializable data class FindVolume(val series: String, val volume: Int) : Route
+    @Serializable data object Audio : Route
+    @Serializable data class Listen(val id: String) : Route
+    @Serializable data class Pair(val id: String, val chapter: Int, val block: Int) : Route
+    @Serializable data object Lan : Route
+    @Serializable data object LanTake : Route
     @Serializable data object Notes : Route
+    @Serializable data object Training : Route
     @Serializable data object Rules : Route
     @Serializable data object Dictionaries : Route
     @Serializable data object Duplicates : Route
@@ -122,6 +137,11 @@ class Nav(initial: List<Route> = listOf(Route.Tab(0))) {
         stack.removeAll { it is Route.Read }
         if (stack.isNotEmpty()) opening = id
         stack += if (at == null) Route.Read(id) else Route.Read(id, at.chapter, at.block, at.offset)
+    }
+    /** Книга рядом с переводом. Вернувшись, читатель попадёт туда, до чего дошёл здесь, а не откуда начал. */
+    fun pair(id: String, at: Anchor) {
+        for (i in stack.indices) (stack[i] as? Route.Read)?.let { stack[i] = Route.Read(it.id) }
+        stack += Route.Pair(id, at.chapter, at.block)
     }
     /** Книга, которую открыли касанием: она раскрывается из своей обложки. */
     var opening by mutableStateOf<String?>(null)
@@ -222,6 +242,9 @@ class MainActivity : ComponentActivity() {
         private const val CONTINUE = "app.anre.CONTINUE"
         fun bookIntent(c: Context, id: String): Intent = Intent(c, MainActivity::class.java).setAction(BOOK).putExtra("id", id)
         fun continueIntent(c: Context): Intent = Intent(c, MainActivity::class.java).setAction(CONTINUE)
+        private const val LISTEN = "app.anre.LISTEN"
+        fun listenIntent(c: Context, id: String): Intent = Intent(c, MainActivity::class.java).setAction(LISTEN).putExtra("id", id)
+        fun listenId(i: Intent) = if (i.action == LISTEN) i.getStringExtra("id") else null
         fun bookId(i: Intent) = if (i.action == BOOK) i.getStringExtra("id") else null
         fun isContinue(i: Intent) = i.action == CONTINUE
     }
@@ -271,6 +294,10 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
             }
             return@CompositionLocalProvider
         }
+        if (top is Route.Pair) {
+            androidx.compose.runtime.key(top) { PairScreen(top.id, Anchor(top.chapter, top.block)) }
+            return@CompositionLocalProvider
+        }
         val content = @Composable {
             holder.SaveableStateProvider(top.toString()) {
                 when (top) {
@@ -281,14 +308,20 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
                     is Route.Series -> SeriesScreen(top.name)
                     is Route.Feed -> FeedScreen(top.url, top.title)
                     is Route.Diff -> DiffScreen(top.id)
+                    is Route.FindVolume -> FindVolumeScreen(top.series, top.volume)
+                    Route.Audio -> AudiobooksScreen()
+                    is Route.Listen -> ListenScreen(top.id)
+                    Route.Lan -> LanScreen()
+                    Route.LanTake -> LanTakeScreen()
                     Route.Notes -> NotesScreen()
+                    Route.Training -> TrainingScreen()
                     Route.Rules -> RulesScreen()
                     Route.Dictionaries -> DictionariesScreen()
                     Route.Duplicates -> DuplicatesScreen()
                     Route.Checks -> ChecksScreen()
                     Route.Year -> YearScreen()
                     Route.Fandoms -> FandomsScreen()
-                    is Route.Read -> {}
+                    is Route.Read, is Route.Pair -> {}
                 }
             }
         }
@@ -297,9 +330,10 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
             NavigationRail {
                 TABS.forEachIndexed { i, (icon, label) -> NavigationRailItem(tab == i, { nav.tab(i) }, { Icon(icon, null) }, label = { Text(stringResource(label)) }) }
             }
-            Box(Modifier.weight(1f), Alignment.TopCenter) { Box(Modifier.widthIn(max = 900.dp)) { content() } }
+            Box(Modifier.weight(1f), Alignment.TopCenter) { Column(Modifier.widthIn(max = 900.dp)) { Box(Modifier.weight(1f)) { content() }; if (top !is Route.Listen) ListeningBar() } }
         } else Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) { content() }
+            if (top !is Route.Listen) ListeningBar()
             val colors = NavigationBarItemDefaults.colors(
                 MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -316,6 +350,7 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
 private suspend fun openIntent(context: Context, i: Intent, nav: Nav, snackbar: SnackbarHostState) {
     val app = context.app
     MainActivity.bookId(i)?.let { id -> if (app.dao.book(id) != null) nav.read(id); return }
+    MainActivity.listenId(i)?.let { id -> if (app.dao.audioItem(id) != null && nav.top != Route.Listen(id)) nav.open(Route.Listen(id)); return }
     if (i.action == MainActivity.UPDATE) { nav.tab(4); return }
     if (MainActivity.isContinue(i)) { app.dao.lastOpened()?.let { nav.read(it.id) }; return }
     val results: List<ImportResult> = when (i.action) {

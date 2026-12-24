@@ -25,6 +25,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import app.anre.core.WordIndex
 
 @Serializable
 data class BackupData(
@@ -39,6 +40,7 @@ data class BackupData(
     val rules: List<Rule>,
     val feeds: List<FeedSource>,
     val settings: AppSettings,
+    val audio: List<AudioItem> = emptyList(),
 )
 
 data class RestoreReport(val books: Int, val updated: Int, val notes: Int, val skipped: Int)
@@ -58,13 +60,13 @@ class Backup(private val context: Context, private val library: Library, private
             version = 1,
             createdAt = System.currentTimeMillis(), withFiles = withFiles, books = dao.allBooks(), notes = dao.allNotes(),
             sessions = dao.allSessions(), shelves = dao.allShelves(), shelfBooks = dao.allShelfBooks(), rules = dao.allRules(),
-            feeds = dao.allFeeds(), settings = settings.data.first(),
+            feeds = dao.allFeeds(), settings = settings.data.first(), audio = dao.allAudio(),
         )
         ZipOutputStream(out.buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
             zip.write(AppJson.encodeToString(BackupData.serializer(), data).encodeToByteArray())
             zip.closeEntry()
-            fun add(root: File, prefix: String) = root.walkTopDown().filter { it.isFile }.forEach { f ->
+            fun add(root: File, prefix: String) = root.walkTopDown().filter { it.isFile && it.name != WordIndex.FILE }.forEach { f ->
                 zip.putNextEntry(ZipEntry("$prefix/" + f.relativeTo(root).invariantSeparatorsPath))
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
@@ -220,6 +222,13 @@ class Backup(private val context: Context, private val library: Library, private
         d.shelves.forEach { dao.save(it) }
         d.shelfBooks.forEach { l -> ids[l.bookId]?.let { dao.link(l.copy(bookId = it)) } }
         d.rules.forEach { dao.save(it) }
+        val heard = dao.allAudio()
+        for (a in d.audio) {
+            val text = ids[a.bookId].orEmpty()
+            val local = heard.firstOrNull { it.id == a.id || it.mark.isNotEmpty() && it.mark == a.mark }
+            if (local == null) dao.save(a.copy(bookId = text, points = if (text.isEmpty()) "" else a.points, cover = 0))
+            else if ((a.openedAt ?: 0) > (local.openedAt ?: 0)) dao.setHeard(local.id, a.part, a.positionMs, a.openedAt ?: 0, a.finished)
+        }
         val feeds = dao.allFeeds().map { it.url }.toSet()
         d.feeds.filter { it.url !in feeds }.forEach { dao.save(it) }
         File(staging, "fonts").listFiles()?.forEach { f -> File(files.fonts, f.name).takeIf { !it.exists() }?.let { f.renameTo(it) } }

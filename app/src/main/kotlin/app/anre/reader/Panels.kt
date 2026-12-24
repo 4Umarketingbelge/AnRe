@@ -143,6 +143,7 @@ import app.anre.core.SessionInfo
 import app.anre.ui.SaveAudio
 import app.anre.ui.DictionaryPanel
 import app.anre.ui.brief
+import app.anre.ui.ListenPanel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -158,6 +159,9 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
         Panel.NONE -> {}
         Panel.RECAP -> Sheet(onClose) { RecapPanel(model, notes, onClose) }
         Panel.BEFORE -> if (previous != null) Sheet(onClose) { BeforePanel(previous, onClose) }
+        Panel.LISTEN -> Sheet(onClose) { ListenPanel(model, onClose) }
+        Panel.PAIR -> PairPanel(model, onClose)
+        Panel.SOUND -> Sheet(onClose) { Column(Modifier.verticalScroll(rememberScrollState())) { SoundPanel() } }
         Panel.CAST -> Sheet(onClose) { CastPanel(model, who, onClose) }
         Panel.CONTENTS -> Sheet(onClose) { Contents(model, notes, onClose) }
         Panel.STYLE -> StylePanel(model, theme, onClose, onPanel)

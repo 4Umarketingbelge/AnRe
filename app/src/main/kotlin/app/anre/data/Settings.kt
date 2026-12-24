@@ -24,7 +24,7 @@ enum class ReadMode { PAGES, SCROLL }
 enum class TurnStyle { NONE, SLIDE, PAPER }
 enum class TapAction { NONE, NEXT, PREVIOUS, MENU, BOOKMARK, THEME, CONTENTS, SPEAK, NEXT_CHAPTER, PREVIOUS_CHAPTER }
 enum class StatusItem { CLOCK, BATTERY, CHAPTER, PERCENT, TIME_LEFT }
-enum class HomeBlock { UPDATES, FOR_YOU, ADDED, RECENT, FANDOMS, SERIES, PLANNED, STATS }
+enum class HomeBlock { UPDATES, AUDIO, WORDS, FOR_YOU, ADDED, RECENT, SMART, FANDOMS, SERIES, PLANNED, QUOTE, STATS }
 enum class ScreenOrientation { AUTO, PORTRAIT, LANDSCAPE, REVERSE }
 
 /** Цвета страницы. [name] пуст у встроенных тем: их названия лежат в ресурсах. */
@@ -101,6 +101,10 @@ data class BookPrefs(
     val type: Typography? = null,
     val clean: Set<CleanRule> = emptySet(),
     val replacements: Boolean = true,
+    /** Эта же книга на другом языке. */
+    val pair: String = "",
+    /** Поправки читателя: какая глава перевода начинается там же, где глава этой книги. */
+    val pairPoints: Map<Int, Int> = emptyMap(),
 ) {
     fun encode() = AppJson.encodeToString(serializer(), this)
     companion object {
@@ -196,6 +200,10 @@ data class AppSettings(
     val autoUpdate: Boolean = false,
     /** Папка Google Диска вместо страницы проекта. */
     val updateFolder: String = "",
+    /** Громкость звуков для чтения. */
+    val soundVolume: Float = 0.5f,
+    /** На двух языках: перевод скрыт, пока его не коснутся. */
+    val pairHidden: Boolean = false,
     // Чтение вслух
     val ttsEngine: String = "",
     /** Выключенные словари. */

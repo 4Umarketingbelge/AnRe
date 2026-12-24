@@ -87,6 +87,13 @@ class Query(raw: String, private val wordForms: Boolean) {
     private val exact = fold(raw.trim())
     private val stems = words(raw).map { Stemmer.stem(raw.substring(it.start, it.end)) }.toList()
     val isEmpty get() = exact.isEmpty()
+    /** Отпечатки слов запроса для [WordIndex]. Пусто — искать по указателю нельзя. */
+    val hashes: List<Int> = stems.map(WordIndex::hash)
+    /** Указатель знает только целые слова. Точная строка может стоять и внутри слова, поэтому без форм слов он лишь подсказывает, с чего начать. */
+    val indexed get() = wordForms && hashes.isNotEmpty()
+
+    /** Быстрая проверка главы, ещё не разобранной из JSON. true — возможно, есть. */
+    fun mayContain(raw: String): Boolean = exact.any { it == '"' || it == '\\' || it < ' ' } || fold(raw).contains(exact)
 
     fun find(text: String): List<IntRange> {
         if (isEmpty) return emptyList()

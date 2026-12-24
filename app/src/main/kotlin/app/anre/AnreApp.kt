@@ -43,6 +43,8 @@ import app.anre.work.BackupWorker
 import app.anre.tts.AudioBook
 import app.anre.data.Dictionaries
 import app.anre.data.Sync
+import app.anre.data.Audiobooks
+import app.anre.data.LanShare
 
 class AnreApp : Application(), Configuration.Provider {
     // WorkManager поднимается при первом обращении, а не на каждом запуске.
@@ -64,6 +66,8 @@ class AnreApp : Application(), Configuration.Provider {
     val library by lazy { Library(this, dao, files) { settings.data.first().autoFandom } }
     val dictionaries by lazy { Dictionaries(this) }
     val audio by lazy { AudioBook(this) }
+    val lan by lazy { LanShare(this, library, scope) }
+    val audiobooks by lazy { Audiobooks(this, library) }
     val http by lazy { Http(this) { settings.data.first().network } }
     val sources by lazy { Sources(library, http) }
     val cloud by lazy {
@@ -98,7 +102,7 @@ class AnreApp : Application(), Configuration.Provider {
         CrashLog.install(this)
         scope.launch(Dispatchers.IO) {
             files.cleanUp()
-            if (dao.nextToPrepare(0) != null) PrepareWorker.start(this@AnreApp)
+            if (dao.nextToPrepare(0) != null || library.needsIndex()) PrepareWorker.start(this@AnreApp)
         }
         scope.launch {
             settings.data.map { Pair(it.autoUpdate, it.wifiOnly) }.distinctUntilChanged()

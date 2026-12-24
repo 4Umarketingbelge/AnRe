@@ -18,6 +18,8 @@ class PrepareWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (!app.library.enoughSpace()) return Result.success()
             if (!app.library.prepareNext()) break
         }
+        // Книги, добавленные прежними версиями, получают указатель слов для мгновенного поиска.
+        app.library.indexAll()
         return Result.success()
     }
 

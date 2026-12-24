@@ -446,7 +446,7 @@ fun SettingsScreen() {
                 AutoBackup(s)
                 ActionRow(stringResource(R.string.restore), stringResource(R.string.restore_hint)) { openBackup.launch(arrayOf("application/zip", "application/octet-stream")) }
             }
-            item { Section(stringResource(R.string.sync)); SyncRows(s) }
+            item { Section(stringResource(R.string.sync)); SyncRows(s); ActionRow(stringResource(R.string.lan_devices), stringResource(R.string.lan_devices_hint)) { nav.open(Route.Lan) } }
             item {
                 Section(stringResource(R.string.privacy))
                 val secure = remember { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }

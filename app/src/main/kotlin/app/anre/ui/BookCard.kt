@@ -87,6 +87,8 @@ import kotlinx.coroutines.withContext
 import app.anre.reader.seriesVolumes
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.filled.Search
+import app.anre.core.Volumes
 
 @Composable
 fun BookScreen(id: String) {
@@ -97,7 +99,9 @@ fun BookScreen(id: String) {
     val scope = rememberCoroutineScope()
     var gone by remember { mutableStateOf(false) }
     val loaded by app.dao.bookFlow(id).collectAsState(null)
-    val shelves by app.dao.shelves().collectAsState(emptyList())
+    val everyShelf by app.dao.shelves().collectAsState(emptyList())
+    // Умная полка наполняется сама: поставить на неё книгу руками нельзя.
+    val shelves = everyShelf.filter { !it.smart }
     val links by app.dao.shelfBooks().collectAsState(emptyList())
     var editing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
@@ -166,6 +170,8 @@ fun BookScreen(id: String) {
             Button({ nav.read(id) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text(if (b.openedAt == null) stringResource(R.string.read) else stringResource(R.string.continue_reading) + " · " + percent(b.progress))
             }
+            val record by produceState<app.anre.data.AudioItem?>(null, id) { value = app.dao.audioOf(id) }
+            record?.let { a -> OutlinedButton({ nav.open(Route.Listen(a.id)) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { Text(stringResource(R.string.listen_record)) } }
             if (b.problem.isNotEmpty()) Text(stringResource(errorLabel(runCatching { BookError.valueOf(b.problem) }.getOrDefault(BookError.DAMAGED))), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error)
             if (b.pending || b.newChapters > 0) UpdateRow(b)
             Section(stringResource(R.string.status))
@@ -278,13 +284,22 @@ fun SeriesScreen(name: String) {
                     if (on) app.scope.launch { texts.filter { !it.ready }.forEach { try { app.library.prepare(it.id) } catch (e: java.io.IOException) { /* причина видна в карточке */ } } }
                 }
             }
+            val gaps = Volumes.missing(volumes.map { it.seriesIndex })
+            val last = volumes.mapNotNull { it.seriesIndex }.maxOrNull()?.toInt() ?: 0
+            if (gaps.isNotEmpty()) item { Text(stringResource(R.string.volumes_missing, gaps.joinToString(", ")), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.secondary) }
+            fun gap(n: Int) = item(key = "gap$n") {
+                ActionRow(stringResource(R.string.volume_missing, n), stringResource(R.string.volume_find), Icons.Default.Search) { nav.open(Route.FindVolume(name, n)) }
+            }
+            val left = gaps.toMutableList()
             volumes.forEach { b ->
+                while (left.isNotEmpty() && (b.seriesIndex ?: Double.MAX_VALUE) > left.first()) gap(left.removeAt(0))
                 item(key = b.id) { BookRow(b, Modifier.clickable { open = if (open == b.id) null else b.id }) }
                 if (open == b.id) {
                     item { TextButton({ nav.open(Route.Card(b.id)) }, Modifier.padding(start = 72.dp)) { Text(stringResource(R.string.open_card)) } }
                     itemsIndexed(toc) { i, t -> Text(t.ifBlank { stringResource(R.string.chapter_n, i + 1) }, Modifier.fillMaxWidth().clickable { nav.read(b.id, Anchor(i)) }.padding(start = 84.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) }
                 }
             }
+            if (last in 1..99) item(key = "after") { ActionRow(stringResource(R.string.volume_next, last + 1), stringResource(R.string.volume_next_hint), Icons.Default.Search) { nav.open(Route.FindVolume(name, last + 1)) } }
         }
     }
 }

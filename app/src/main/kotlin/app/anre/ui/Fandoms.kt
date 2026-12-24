@@ -90,9 +90,8 @@ fun FandomsScreen() {
 
 /** Полоса фандомов на главной. */
 @Composable
-fun FandomStrip(books: List<Book>) {
+fun FandomStrip(groups: List<Pair<String, List<Book>>>) {
     val nav = LocalNav.current
-    val groups = remember(books) { byFandom(books).take(12) }
     if (groups.isEmpty()) return
     ShelfTitle(stringResource(R.string.fandoms)) { nav.open(Route.Fandoms) }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(10.dp)) {

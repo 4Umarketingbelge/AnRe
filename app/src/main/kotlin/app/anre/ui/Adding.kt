@@ -59,6 +59,9 @@ import app.anre.data.NotABook
 import app.anre.work.WebWorker
 import androidx.compose.ui.text.style.TextOverflow
 import app.anre.LocalNav
+import androidx.compose.material.icons.filled.Headphones
+import app.anre.Route
+import androidx.compose.material.icons.filled.Wifi
 
 /** Выбор папки: доступ сохраняется, поэтому новые книги потом находятся одним касанием. */
 @Composable
@@ -83,6 +86,7 @@ fun AddButton() {
     val folder = rememberFolderPicker()
     var open by remember { mutableStateOf(false) }
     var cloud by remember { mutableStateOf(false) }
+    val nav = LocalNav.current
     Box {
         FilledTonalButton(
             { open = true }, contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
@@ -95,6 +99,8 @@ fun AddButton() {
             DropdownMenuItem({ Text(stringResource(R.string.pick_files)) }, { open = false; files() }, leadingIcon = { Icon(Icons.Default.FileOpen, null) })
             DropdownMenuItem({ Text(stringResource(R.string.add_whole_folder)) }, { open = false; folder() }, leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) })
             DropdownMenuItem({ Text(stringResource(R.string.cloud_add)) }, { open = false; cloud = true }, leadingIcon = { Icon(Icons.Default.Cloud, null) })
+            DropdownMenuItem({ Text(stringResource(R.string.lan)) }, { open = false; nav.open(Route.Lan) }, leadingIcon = { Icon(Icons.Default.Wifi, null) })
+            DropdownMenuItem({ Text(stringResource(R.string.audiobooks)) }, { open = false; nav.open(Route.Audio) }, leadingIcon = { Icon(Icons.Default.Headphones, null) })
         }
     }
     if (cloud) CloudDialog { cloud = false }

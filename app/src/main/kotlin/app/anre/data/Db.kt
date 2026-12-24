@@ -17,6 +17,9 @@ import app.anre.core.Anchor
 import app.anre.core.BookFormat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
+import androidx.room.ColumnInfo
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 enum class BookStatus { NEW, PLANNED, READING, FINISHED, REREADING, PAUSED, DROPPED, WAITING }
 
@@ -105,6 +108,9 @@ data class Note(
     val createdAt: Long,
     /** Абзац исчез из новой редакции: место нужно указать вручную. */
     val detached: Boolean = false,
+    /** Повторение слова: ступень (0 — ещё не спрашивали) и когда спросить снова. */
+    @ColumnInfo(defaultValue = "0") val step: Int = 0,
+    @ColumnInfo(defaultValue = "0") val due: Long = 0,
 )
 
 @Serializable
@@ -113,7 +119,12 @@ data class Session(@PrimaryKey val id: String, val bookId: String, val start: Lo
 
 @Serializable
 @Entity(tableName = "shelves")
-data class Shelf(@PrimaryKey val id: String, val name: String)
+data class Shelf(
+    @PrimaryKey val id: String,
+    val name: String,
+    /** Правило умной полки — сохранённый отбор; пусто — книги на полку ставит читатель. */
+    @ColumnInfo(defaultValue = "") val rule: String = "",
+)
 
 @Serializable
 @Entity(tableName = "shelf_books", primaryKeys = ["shelfId", "bookId"], indices = [Index("bookId")])
@@ -151,6 +162,33 @@ data class FeedItem(
     val feedUrl: String, val itemId: String, val title: String, val url: String, val seenAt: Long, val unread: Boolean = true,
 )
 
+/** Аудиокнига из файлов читателя. Сами файлы остаются там, где лежат. */
+@Serializable
+@Entity(tableName = "audio", indices = [Index("bookId"), Index("mark")])
+data class AudioItem(
+    @PrimaryKey val id: String,
+    val title: String,
+    val author: String = "",
+    /** Список [AudioPart] по порядку. */
+    val parts: String,
+    /** По именам и размерам файлов узнаётся та же запись, добавленная снова. */
+    val mark: String = "",
+    val durationMs: Long = 0,
+    /** Где остановились: файл и место в нём. */
+    val part: Int = 0,
+    val positionMs: Long = 0,
+    val speed: Float = 1f,
+    val addedAt: Long,
+    val openedAt: Long? = null,
+    val finished: Boolean = false,
+    /** Время смены обложки; 0 — обложки нет. */
+    val cover: Long = 0,
+    /** Та же книга в тексте. */
+    val bookId: String = "",
+    /** Места, которые читатель совместил сам: «знак:миллисекунда» через запятую. */
+    val points: String = "",
+)
+
 @Entity(tableName = "checks")
 data class CheckLog(@PrimaryKey(autoGenerate = true) val id: Long = 0, val at: Long, val title: String, val result: String, val failed: Boolean)
 
@@ -170,6 +208,7 @@ interface LibraryDao {
     @Query("SELECT * FROM books WHERE openedAt IS NOT NULL ORDER BY openedAt DESC LIMIT 1") suspend fun lastOpened(): Book?
     @Query("SELECT * FROM books WHERE subscribed = 1 AND sourceUrl != ''") suspend fun subscribedBooks(): List<Book>
     @Query("SELECT * FROM books WHERE ready = 1 AND problem = '' AND fandom = ''") suspend fun withoutFandom(): List<Book>
+    @Query("SELECT id FROM books WHERE ready = 1 AND format NOT IN ('PDF', 'CBZ', 'CBR', 'DJVU')") suspend fun textIds(): List<String>
     @Insert suspend fun insert(book: Book)
     @Insert suspend fun insertAll(books: List<Book>)
     @Update suspend fun update(book: Book)
@@ -200,6 +239,26 @@ interface LibraryDao {
     @Query("UPDATE sessions SET bookId = :to WHERE bookId = :from") suspend fun moveSessions(from: String, to: String)
     @Query("DELETE FROM sessions") suspend fun clearSessions()
     @Query("DELETE FROM sessions WHERE start < :at") suspend fun clearSessionsBefore(at: Long)
+
+    @Query("SELECT * FROM notes WHERE kind = 'WORD' ORDER BY createdAt DESC") fun words(): Flow<List<Note>>
+    @Query("SELECT * FROM notes WHERE kind = 'HIGHLIGHT' AND LENGTH(quote) >= 12 ORDER BY id") fun highlights(): Flow<List<Note>>
+    @Query("UPDATE notes SET step = :step, due = :due WHERE id = :id") suspend fun setTraining(id: String, step: Int, due: Long)
+
+    @Query("SELECT * FROM audio ORDER BY COALESCE(openedAt, addedAt) DESC") fun audio(): Flow<List<AudioItem>>
+    @Query("SELECT * FROM audio") suspend fun allAudio(): List<AudioItem>
+    @Query("SELECT * FROM audio WHERE id = :id") fun audioFlow(id: String): Flow<AudioItem?>
+    @Query("SELECT * FROM audio WHERE id = :id") suspend fun audioItem(id: String): AudioItem?
+    @Query("SELECT * FROM audio WHERE bookId = :bookId AND bookId != '' ORDER BY COALESCE(openedAt, addedAt) DESC LIMIT 1") suspend fun audioOf(bookId: String): AudioItem?
+    @Upsert suspend fun save(a: AudioItem)
+    /** Только место: правка карточки и ход записи не должны затирать друг друга. */
+    @Query("UPDATE audio SET part = :part, positionMs = :ms, openedAt = :at, finished = :finished WHERE id = :id") suspend fun setHeard(id: String, part: Int, ms: Long, at: Long, finished: Boolean)
+    @Query("UPDATE audio SET title = :title WHERE id = :id") suspend fun setAudioTitle(id: String, title: String)
+    @Query("UPDATE audio SET speed = :speed WHERE id = :id") suspend fun setSpeed(id: String, speed: Float)
+    @Query("UPDATE audio SET bookId = :bookId, points = :points WHERE id = :id") suspend fun setText(id: String, bookId: String, points: String)
+    @Query("UPDATE audio SET parts = :parts, durationMs = :total WHERE id = :id") suspend fun setParts(id: String, parts: String, total: Long)
+    @Query("UPDATE audio SET bookId = :to WHERE bookId = :from") suspend fun moveAudio(from: String, to: String)
+    @Query("UPDATE audio SET bookId = '', points = '' WHERE bookId = :bookId") suspend fun forgetText(bookId: String)
+    @Query("DELETE FROM audio WHERE id = :id") suspend fun deleteAudio(id: String)
 
     @Query("SELECT * FROM shelves ORDER BY name") fun shelves(): Flow<List<Shelf>>
     @Query("SELECT * FROM shelf_books") fun shelfBooks(): Flow<List<ShelfBook>>
@@ -233,14 +292,30 @@ interface LibraryDao {
 }
 
 @Database(
-    entities = [Book::class, Note::class, Session::class, Shelf::class, ShelfBook::class, Rule::class, FeedSource::class, FeedItem::class, CheckLog::class],
-    version = 1,
+    entities = [Book::class, Note::class, Session::class, Shelf::class, ShelfBook::class, Rule::class, FeedSource::class, FeedItem::class, CheckLog::class, AudioItem::class],
+    version = 2,
 )
 abstract class AnreDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 
     companion object {
         // Разрушающая миграция намеренно не включена: потеря каталога хуже падения.
-        fun open(context: Context): AnreDb = Room.databaseBuilder(context, AnreDb::class.java, "library.db").build()
+        fun open(context: Context, name: String = "library.db"): AnreDb = Room.databaseBuilder(context, AnreDb::class.java, name).addMigrations(V2).build()
+
+        /** Только добавляет: ни одна прежняя запись не переписывается. */
+        val V2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN step INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE notes ADD COLUMN due INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE shelves ADD COLUMN rule TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS audio (id TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL, parts TEXT NOT NULL, mark TEXT NOT NULL, durationMs INTEGER NOT NULL, " +
+                        "part INTEGER NOT NULL, positionMs INTEGER NOT NULL, speed REAL NOT NULL, addedAt INTEGER NOT NULL, openedAt INTEGER, finished INTEGER NOT NULL, cover INTEGER NOT NULL, " +
+                        "bookId TEXT NOT NULL, points TEXT NOT NULL, PRIMARY KEY(id))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_audio_bookId ON audio (bookId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_audio_mark ON audio (mark)")
+            }
+        }
     }
 }

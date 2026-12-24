@@ -67,6 +67,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import app.anre.data.FeedSource
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.produceState
+import app.anre.data.Found
+import app.anre.reader.seriesVolumes
 
 /** Раздел каталога: сплошной список с обложками. Следующие страницы сайта подгружаются раньше, чем список кончится. */
 @Composable
@@ -140,6 +144,49 @@ fun FeedScreen(url: String, title: String) {
     chosen?.let { e -> CatalogSheet(e, books, onClose = { chosen = null }) }
 }
 
+/** Недостающий том: поиск по всем каталогам читателя сразу. */
+@Composable
+fun FindVolumeScreen(series: String, volume: Int) {
+    val context = LocalContext.current
+    val app = context.app
+    val nav = LocalNav.current
+    val snackbar = LocalSnackbar.current
+    val network = LocalSettings.current.network
+    val all by app.books.collectAsState(null)
+    val feeds by produceState<List<FeedSource>?>(null) { value = app.dao.allFeeds().filter { it.opds } }
+    var chosen by remember { mutableStateOf<FeedEntry?>(null) }
+    val books = all ?: return
+    val mine = remember(books) { seriesVolumes(books, series) }
+    val hunt = remember { app.catalog.hunt(series, mine.groupingBy { it.author }.eachCount().maxByOrNull { it.value }?.key.orEmpty(), volume, mine.mapTo(HashSet()) { it.title.trim().lowercase() }) }
+    val shelf = remember(books) { books.filter { it.sourceUrl.isNotEmpty() }.associateBy { it.sourceUrl } }
+    LaunchedEffect(feeds, network) { val f = feeds; if (network && !f.isNullOrEmpty() && !hunt.done && !hunt.running) app.catalog.hunt(hunt, f) }
+    /** Файл без сведений о цикле всё равно встаёт на своё место: читатель искал именно этот том. */
+    fun place(r: List<ImportResult>?) {
+        for (b in r.orEmpty()) if (b is ImportResult.Added && b.book.series.isBlank()) app.scope.launch { app.library.edit(b.book.id) { it.copy(series = series, seriesIndex = volume.toDouble()) } }
+    }
+    Screen(stringResource(R.string.volume_of, volume, series), nav::back, actions = {
+        IconAction(Icons.Default.Refresh, R.string.refresh, enabled = !hunt.running && network && !feeds.isNullOrEmpty()) { app.catalog.hunt(hunt, feeds.orEmpty()) }
+    }) { m ->
+        LazyColumn(m) {
+            if (mine.any { it.seriesIndex == volume.toDouble() }) item { Text(stringResource(R.string.volume_here), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.primary) }
+            if (!network) item { Empty(stringResource(R.string.network_off), stringResource(R.string.network_off_text)) { Button({ app.update { it.copy(network = true) } }) { Text(stringResource(R.string.allow_network)) } } }
+            else if (feeds?.isEmpty() == true) item { Empty(stringResource(R.string.no_opds), stringResource(R.string.no_opds_hint)) { Button({ nav.tab(2) }) { Text(stringResource(R.string.tab_sources)) } } }
+            else {
+                if (hunt.running) item { Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) { Hint(stringResource(R.string.volume_searching, feeds?.size ?: 0)); LinearProgressIndicator(Modifier.fillMaxWidth()) } }
+                val (sure, maybe) = hunt.found.toList().partition { it.sure }
+                @Composable fun Row(f: Found) = CatalogBook(f.entry, f.entry.downloads.firstNotNullOfOrNull { shelf[it.url] }, onOpen = { chosen = f.entry }) {
+                    app.catalog.download(f.entry.downloads.first(), f.entry.title) { r -> place(r); if (r == null) chosen = f.entry else snackbar.showSnackbar(importMessage(context, r)) }
+                }
+                if (sure.isNotEmpty()) { item { Section(stringResource(R.string.volume_sure)) }; items(sure) { Row(it) } }
+                if (maybe.isNotEmpty()) { item { Section(stringResource(R.string.volume_maybe)) }; items(maybe) { Row(it) } }
+                if (hunt.done && hunt.found.isEmpty()) item { Empty(stringResource(R.string.nothing_found), stringResource(R.string.volume_none)) }
+                if (hunt.done && hunt.failed > 0) item { Hint(stringResource(R.string.volume_failed, hunt.failed) + "\n" + hunt.problem?.let { networkMessage(context, it) }.orEmpty(), Modifier.padding(20.dp)) }
+            }
+        }
+    }
+    chosen?.let { e -> CatalogSheet(e, books, onGot = ::place, onClose = { chosen = null }) }
+}
+
 /** За сколько строк до конца просить следующую страницу. */
 private const val AHEAD = 15
 
@@ -177,7 +224,7 @@ private fun CatalogBook(e: FeedEntry, own: Book?, onOpen: () -> Unit, onDownload
 /** Карточка книги из каталога: описание, форматы и соседние полки. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CatalogSheet(e: FeedEntry, books: List<Book>, onClose: () -> Unit) {
+private fun CatalogSheet(e: FeedEntry, books: List<Book>, onGot: (List<ImportResult>?) -> Unit = {}, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.app
     val nav = LocalNav.current
@@ -194,6 +241,7 @@ private fun CatalogSheet(e: FeedEntry, books: List<Book>, onClose: () -> Unit) {
         catalog.download(link, e.title, insecure) { r ->
             found = r?.firstNotNullOfOrNull { (it as? ImportResult.Added)?.book?.id ?: (it as? ImportResult.Duplicate)?.book?.id }
             message = r?.let { importMessage(context, it) }
+            onGot(r)
         }
     }
     Sheet(onClose) {

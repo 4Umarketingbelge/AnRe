@@ -105,7 +105,11 @@ data class LibraryFilter(
     companion object { fun parts(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
 }
 
-private fun List<Book>.sort(by: SortBy) = when (by) {
+/** Правило умной полки; null — обычная полка, книги на неё ставит читатель. */
+val Shelf.filter: LibraryFilter? get() = if (rule.isEmpty()) null else runCatching { AppJson.decodeFromString(LibraryFilter.serializer(), rule) }.getOrNull()
+val Shelf.smart get() = rule.isNotEmpty()
+
+internal fun List<Book>.sort(by: SortBy) = when (by) {
     SortBy.RECENT -> this
     SortBy.TITLE -> sortedBy { it.title.lowercase() }
     SortBy.AUTHOR -> sortedWith(compareBy({ it.author.lowercase() }, { it.series }, { it.seriesIndex ?: 0.0 }, { it.title.lowercase() }))
@@ -140,6 +144,7 @@ fun LibraryScreen() {
     val folder = rememberFolderPicker()
     LaunchedEffect(nav.wanted) { nav.wanted?.let { text = ""; inside = false; set(it); nav.wanted = null } }
     var sorting by remember { mutableStateOf(false) }
+    val rules = remember(shelves) { shelves.mapNotNull { sh -> sh.filter?.let { sh to it } } }
     val pairs = remember(links) { links.map { it.shelfId to it.bookId }.toSet() }
     var shown by remember { mutableStateOf<List<Book>?>(null) }
     LaunchedEffect(books, text, inside, filter, pairs) {
@@ -162,13 +167,14 @@ fun LibraryScreen() {
                 // Выбранный фандом стоит первым: сразу видно, почему список короткий.
                 filter.fandom?.let { f -> Chip(true, f.ifEmpty { stringResource(R.string.without_fandom) } + "  ✕") { set(filter.copy(fandom = null)) } }
                 Chip(!filter.active, stringResource(R.string.all)) { set(LibraryFilter(sort = filter.sort)) }
+                rules.forEach { (sh, rule) -> Chip(filter == rule, "✦ " + sh.name) { set(if (filter == rule) LibraryFilter() else rule) } }
                 Chip(filter.favorite, stringResource(R.string.favorites)) { set(filter.copy(favorite = !filter.favorite)) }
                 val used = remember(books) { books.map { it.status }.toSet() }
                 (listOf(BookStatus.PLANNED, BookStatus.READING) + BookStatus.entries.filter { it in used && it != BookStatus.PLANNED && it != BookStatus.READING }).forEach { st ->
                     Chip(filter.status == st, stringResource(statusLabel(st))) { set(filter.copy(status = if (filter.status == st) null else st)) }
                 }
                 if (filter.fandom == null && books.any { it.fandom.isNotBlank() }) Chip(false, stringResource(R.string.fandoms) + " ›") { nav.open(Route.Fandoms) }
-                shelves.forEach { sh -> Chip(filter.shelf == sh.id, sh.name) { set(filter.copy(shelf = if (filter.shelf == sh.id) null else sh.id)) } }
+                shelves.filter { !it.smart }.forEach { sh -> Chip(filter.shelf == sh.id, sh.name) { set(filter.copy(shelf = if (filter.shelf == sh.id) null else sh.id)) } }
             }
             Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.books_shown, shown?.size ?: 0), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -182,6 +188,8 @@ fun LibraryScreen() {
                     IconAction(Icons.Default.MoreVert, R.string.more) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text(stringResource(R.string.all_notes)) }, { menu = false; nav.open(Route.Notes) })
+                        DropdownMenuItem({ Text(stringResource(R.string.words_training)) }, { menu = false; nav.open(Route.Training) })
+                        DropdownMenuItem({ Text(stringResource(R.string.audiobooks)) }, { menu = false; nav.open(Route.Audio) })
                         DropdownMenuItem({ Text(stringResource(R.string.dictionaries)) }, { menu = false; nav.open(Route.Rules) })
                         DropdownMenuItem({ Text(stringResource(R.string.duplicates)) }, { menu = false; nav.open(Route.Duplicates) })
                     }
@@ -220,7 +228,7 @@ fun LibraryScreen() {
         IconAction(Icons.Default.Delete, R.string.delete) { removing = true }
     }, content = body)
     if (filters) Sheet({ filters = false }) { Filters(filter, books, shelves, ::set) }
-    if (batch) BatchEdit(picked.toList(), shelves) { batch = false; picked.clear() }
+    if (batch) BatchEdit(picked.toList(), shelves.filter { !it.smart }) { batch = false; picked.clear() }
     if (removing) ConfirmDialog(stringResource(R.string.delete_books, picked.size), stringResource(R.string.delete_hint), stringResource(R.string.delete), { removing = false }) {
         val ids = picked.toList()
         picked.clear()
@@ -267,11 +275,21 @@ private fun ContentResults(text: String, books: List<Book>) {
 }
 
 @Composable
-private fun Filters(f: LibraryFilter, books: List<Book>, shelves: List<Shelf>, set: (LibraryFilter) -> Unit) {
+private fun Filters(f: LibraryFilter, books: List<Book>, all: List<Shelf>, set: (LibraryFilter) -> Unit) {
     val app = LocalContext.current.app
     var naming by remember { mutableStateOf(false) }
+    var ruling by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf<Shelf?>(null) }
+    val (smart, shelves) = remember(all) { all.partition { it.smart } }
+    val here = smart.firstOrNull { it.filter == f }
     Column(Modifier.fillMaxHeight(0.9f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Section(stringResource(R.string.smart_shelves))
+        Hint(stringResource(if (f.active) R.string.smart_ready else R.string.smart_hint), Modifier.padding(horizontal = 20.dp))
+        if (f.active && here == null) Button({ ruling = true }, Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { Text(stringResource(R.string.smart_save)) }
+        Choice(smart, { it == here }, { it.name }) { sh -> sh.filter?.let { set(if (sh == here) LibraryFilter() else it) } }
+        here?.let { sh -> TextButton({ dropping = sh }, Modifier.padding(horizontal = 12.dp)) { Text(stringResource(R.string.delete_shelf, sh.name)) } }
+        Section(stringResource(R.string.status))
+        Choice(BookStatus.entries, { it == f.status }, { stringResource(statusLabel(it)) }) { set(f.copy(status = if (f.status == it) null else it)) }
         Section(stringResource(R.string.sort))
         Choice(SortBy.entries, { it == f.sort }, { stringResource(sortLabel(it)) }) { set(f.copy(sort = it)) }
         Section(stringResource(R.string.shelves)) { TextButton({ naming = true }) { Text(stringResource(R.string.new_shelf)) } }
@@ -285,35 +303,41 @@ private fun Filters(f: LibraryFilter, books: List<Book>, shelves: List<Shelf>, s
         Choice((1..5).toList(), { it == f.rating }, { "★".repeat(it) }) { set(f.copy(rating = if (f.rating == it) 0 else it)) }
 
         @Composable
-        fun Values(title: Int, values: List<String>, current: String?, pick: (String?) -> Unit) {
-            val top = remember(values) { values.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(30) }
+        fun Values(title: Int, current: String?, of: (Book) -> List<String>, pick: (String?) -> Unit) {
+            val top = remember(books) { books.flatMap(of).filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(30) }
             if (top.isEmpty()) return
             Section(stringResource(title))
             Choice(top, { it == current }, { it }) { pick(if (it == current) null else it) }
         }
-        Values(R.string.series, books.map { it.series }, f.series) { set(f.copy(series = it)) }
-        Values(R.string.genre, books.flatMap { LibraryFilter.parts(it.genre) }, f.genre) { set(f.copy(genre = it)) }
-        Values(R.string.fandom, books.flatMap { LibraryFilter.parts(it.fandom) }, f.fandom) { set(f.copy(fandom = it)) }
-        Values(R.string.pairing, books.flatMap { LibraryFilter.parts(it.pairing) }, f.pairing) { set(f.copy(pairing = it)) }
+        Values(R.string.series, f.series, { listOf(it.series) }) { set(f.copy(series = it)) }
+        Values(R.string.genre, f.genre, { LibraryFilter.parts(it.genre) }) { set(f.copy(genre = it)) }
+        Values(R.string.fandom, f.fandom, { LibraryFilter.parts(it.fandom) }) { set(f.copy(fandom = it)) }
+        Values(R.string.pairing, f.pairing, { LibraryFilter.parts(it.pairing) }) { set(f.copy(pairing = it)) }
         if (books.any { it.completion.isNotEmpty() }) {
             Section(stringResource(R.string.fic_status))
             Choice(Completion.entries, { it == f.completion }, { stringResource(completionLabel(it)) }) { set(f.copy(completion = if (f.completion == it) null else it)) }
         }
-        Values(R.string.age_rating, books.map { it.ageRating }, f.age) { set(f.copy(age = it)) }
+        Values(R.string.age_rating, f.age, { listOf(it.ageRating) }) { set(f.copy(age = it)) }
         val tags = remember(books) { books.flatMap { LibraryFilter.parts(it.tags) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(40) }
         if (tags.isNotEmpty()) {
             Section(stringResource(R.string.hide_tags))
             Choice((f.without + tags).toList(), { it in f.without }, { it }) { set(f.copy(without = if (it in f.without) f.without - it else f.without + it, tag = f.tag.takeIf { t -> t != it })) }
         }
-        Values(R.string.tags, books.flatMap { LibraryFilter.parts(it.tags) }, f.tag) { set(f.copy(tag = it)) }
-        Values(R.string.language, books.map { it.language }, f.language) { set(f.copy(language = it)) }
-        Values(R.string.folder, books.map { it.folder }, f.folder) { set(f.copy(folder = it)) }
+        Values(R.string.tags, f.tag, { LibraryFilter.parts(it.tags) }) { set(f.copy(tag = it)) }
+        Values(R.string.language, f.language, { listOf(it.language) }) { set(f.copy(language = it)) }
+        Values(R.string.folder, f.folder, { listOf(it.folder) }) { set(f.copy(folder = it)) }
         TextButton({ set(LibraryFilter(sort = f.sort)) }, Modifier.padding(12.dp)) { Text(stringResource(R.string.reset_filters)) }
     }
     if (naming) InputDialog(stringResource(R.string.new_shelf), onDismiss = { naming = false }) { n -> if (n.isNotBlank()) app.scope.launch { app.dao.save(Shelf(UUID.randomUUID().toString(), n)) } }
+    if (ruling) InputDialog(stringResource(R.string.smart_save), label = stringResource(R.string.title), onDismiss = { ruling = false }) { n ->
+        val name = n.trim()
+        // Полка с тем же названием получает новое правило: так умную полку и правят.
+        val id = smart.firstOrNull { it.name.equals(name, true) }?.id ?: UUID.randomUUID().toString()
+        if (name.isNotEmpty()) app.scope.launch { app.dao.save(Shelf(id, name, AppJson.encodeToString(LibraryFilter.serializer(), f))) }
+    }
     dropping?.let { sh ->
         ConfirmDialog(stringResource(R.string.delete_shelf, sh.name), stringResource(R.string.delete_shelf_hint), stringResource(R.string.delete), { dropping = null }) {
-            set(f.copy(shelf = null))
+            set(if (sh.smart) LibraryFilter() else f.copy(shelf = null))
             app.scope.launch { app.dao.clearShelf(sh.id); app.dao.deleteShelf(sh.id) }
         }
     }

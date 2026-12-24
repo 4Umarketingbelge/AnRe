@@ -96,7 +96,17 @@ class CatalogTest : UiTest() {
 
     private fun answer(path: String): Reply {
         val n = Regex("""\d+""").find(path)?.value?.toInt() ?: 0
+        fun go(title: String, to: String) = """<entry><title>$title</title><id>$to</id><link href="$to" type="application/atom+xml;profile=opds-catalog"/></entry>"""
         return when {
+            // Как у больших библиотек: поиск даёт сперва разделы, авторов и только потом серии с книгами.
+            path == "/lib" -> feed("Большая библиотека", """<link href="/lib/search?q={searchTerms}" rel="search" type="application/atom+xml"/>""" + go("Новинки", "/opds/new/0"))
+            path.startsWith("/lib/search?q=") -> feed("Поиск", go("Поиск авторов", "/lib/authors") + go("Поиск книг", "/lib/books"))
+            path == "/lib/books" -> feed("Книги", "")
+            path == "/lib/authors" -> feed("Авторы", go("Рунина Ольга", "/lib/other") + go("Рунина Анна Игоревна", "/lib/anna"))
+            path == "/lib/other" -> Reply("text/plain", ByteArray(0), 500)
+            path == "/lib/anna" -> feed("Рунина", go("Книги по алфавиту", "/opds/new/0") + go("Книги по сериям", "/lib/series"))
+            path == "/lib/series" -> feed("Серии", go("Южные ветра", "/opds/new/1") + go("Северные маяки", "/lib/lights"))
+            path == "/lib/lights" -> feed("Северные маяки", (1..4).joinToString("") { book(it).replace("Книга $it", "Маяк $it").replace("Формат: fb2", "Серия: Северные маяки #$it") })
             path == "/opds" -> feed("Библиотека", """<entry><title>Новинки</title><id>new</id><link href="/opds/new/0" type="application/atom+xml;profile=opds-catalog"/></entry>""")
             path.startsWith("/opds/new/") -> feed("Новинки", (if (n < 2) """<link href="/opds/new/${n + 1}" rel="next" type="application/atom+xml;profile=opds-catalog"/>""" else "") + (1..20).joinToString("") { book(n * 20 + it) })
             path.startsWith("/i/") -> Reply("image/jpeg", pictures[n % pictures.size])
@@ -136,6 +146,27 @@ class CatalogTest : UiTest() {
             it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
             await("Уже на полке")
             assertEquals(1, asked.count { p -> p == "/opds/new/0" })
+        }
+    }
+
+    /** Есть тома 1, 2 и 4: пропуск виден, и том находится в своём каталоге. */
+    @Test fun missingVolumeIsFoundInOwnCatalogues() {
+        settings { it.copy(network = true) }
+        runBlocking { app.sources.addFeed("$root/lib"); app.sources.addFeed("$root/opds") }
+        for (n in listOf(1, 2, 4)) importBook(fb2("Том $n", number = n, chapters = 2), "$n.fb2")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("Книги"); tap("Книги")
+            await("Том 4"); tap("Том 4")
+            await("Северные маяки #4"); tap("Северные маяки #4")
+            await("Не хватает томов: 3"); shot("57-gap")
+            rule.onAllNodesWithText("Нет тома 3").onFirst().performClick()
+            await("Похоже, это он"); await("Маяк 3")
+            rule.mainClock.advanceTimeBy(1000); shot("58-gap-found")
+            assertTrue(asked.none { a -> a == "/lib/other" } || asked.size < 40)
+            tap("Маяк 3"); await("Скачать FB2"); tap("Скачать FB2")
+            await("Читать")
+            // Файл назвал свой цикл сам; у книги без цикла он ставится по запросу.
+            assertEquals(4, runBlocking { app.dao.allBooks() }.count { b -> b.series == "Северные маяки" })
         }
     }
 

@@ -1,0 +1,12 @@
+HSPLapp/anre/AnreApp;->**(**)**
+HSPLapp/anre/AnreApp$*;->**(**)**
+HSPLapp/anre/MainActivity;->**(**)**
+HSPLapp/anre/MainActivity$*;->**(**)**
+HSPLapp/anre/MainActivityKt;->**(**)**
+HSPLapp/anre/MainActivityKt$*;->**(**)**
+HSPLapp/anre/Nav;->**(**)**
+HSPLapp/anre/data/**;->**(**)**
+HSPLapp/anre/ui/**;->**(**)**
+HSPLapp/anre/reader/**;->**(**)**
+HSPLapp/anre/core/**;->**(**)**
+Lapp/anre/**;

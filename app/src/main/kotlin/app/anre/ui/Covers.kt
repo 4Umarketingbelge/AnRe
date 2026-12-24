@@ -66,6 +66,7 @@ import app.anre.core.CoverColors
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import app.anre.LocalNav
+import app.anre.data.AudioItem
 
 /** Предел — по памяти, а не по числу обложек: на слабом телефоне большая библиотека не должна её исчерпать. */
 private val covers = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 10).coerceAtMost(48L * 1024 * 1024).toInt()) {
@@ -91,6 +92,22 @@ fun Cover(book: Book, modifier: Modifier = Modifier, badges: Boolean = false) {
         val b = bitmap
         if (b == null) DrawnCover(book.title) else Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (badges) Badges(book)
+    }
+}
+
+/** Обложка записи; если своей нет — рисованная, как у книг. */
+@Composable
+fun AudioCover(item: AudioItem, modifier: Modifier = Modifier) {
+    val app = LocalContext.current.app
+    val key = "audio:${item.id}:${item.cover}"
+    val bitmap by produceState(covers.get(key), key) {
+        value = covers.get(key) ?: if (item.cover == 0L) null
+        else withContext(Dispatchers.IO) { runCatching { BookFiles.decode(app.files.audioCover(item.id), 500) }.getOrNull() }?.also { covers.put(key, it) }
+    }
+    val b = bitmap
+    // Обложки записей чаще квадратные: обрезать их под книжную форму жалко.
+    Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)), Alignment.Center) {
+        if (b == null) DrawnCover(item.title) else Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 

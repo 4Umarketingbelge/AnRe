@@ -82,6 +82,14 @@
             android:name=".tts.TtsService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <service
+            android:name=".tts.SoundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
+            android:name=".tts.PlayerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <!-- Долгая запись книги в аудиофайлы. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

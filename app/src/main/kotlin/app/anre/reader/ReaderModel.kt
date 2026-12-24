@@ -264,7 +264,10 @@ class ReaderModel(val app: AnreApp, val volumes: List<Volume>, opened: Book, rul
 
     fun changePrefs(p: BookPrefs) {
         prefs = p
-        app.scope.launch { volumes.forEach { app.dao.setPrefs(it.book.id, p.encode()) } }
+        app.scope.launch {
+            // Оформление у цикла общее, а перевод у каждого тома свой.
+            for (v in volumes) { val old = BookPrefs.decode(app.dao.book(v.book.id)?.prefs.orEmpty()); app.dao.setPrefs(v.book.id, p.copy(pair = old.pair, pairPoints = old.pairPoints).encode()) }
+        }
     }
 
     // --- Заметки ---

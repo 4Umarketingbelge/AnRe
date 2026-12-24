@@ -26,4 +26,17 @@
         android:maxLines="1"
         android:textColor="#E3BE78"
         android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/widget_quote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:ellipsize="end"
+        android:fontFamily="serif"
+        android:maxLines="3"
+        android:textColor="#D8D2C4"
+        android:textSize="13sp"
+        android:textStyle="italic"
+        android:visibility="gone" />
 </LinearLayout>

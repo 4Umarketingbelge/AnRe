@@ -77,6 +77,13 @@ class Catalog(private val sources: Sources, private val scope: CoroutineScope, c
 
     fun pages(url: String): FeedPages = open.getOrPut(url) { FeedPages(url, sources, scope) }
 
+    private val hunts = object : LinkedHashMap<String, VolumeHunt>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, VolumeHunt>) = size > 10
+    }
+    fun hunt(series: String, author: String, volume: Int, have: Set<String>): VolumeHunt =
+        hunts.getOrPut("$series\n$volume") { VolumeHunt(series, author, volume, have, sources::feed, sources::searchTemplate) }
+    fun hunt(volumeOf: VolumeHunt, feeds: List<FeedSource>) = volumeOf.start(scope, feeds)
+
     /** Адреса файлов, которые качаются сейчас, и причины неудач. */
     val busy = mutableStateMapOf<String, Boolean>()
     val failed = mutableStateMapOf<String, Exception>()
