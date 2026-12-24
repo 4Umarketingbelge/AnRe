@@ -37,6 +37,7 @@ object BookPeek {
                 BookFormat.FB2 -> { ch.position(0); Fb2Parser.peek(stream(ch)) }
                 BookFormat.EPUB -> EpubParser(zip()).peek()
                 BookFormat.DOCX, BookFormat.ODT -> officeMeta(zip())
+                BookFormat.MOBI -> MobiParser(ch).meta()
                 BookFormat.HTML -> BookMeta(title = Jsoup.parse(TextDecoder.decode(head)).title())
                 else -> BookMeta()
             }

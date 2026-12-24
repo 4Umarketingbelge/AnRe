@@ -9,7 +9,7 @@ object BookParser {
     val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
     private val BOOK_EXT = setOf(
         "fb2", "epub", "txt", "pdf", "docx", "html", "htm", "xhtml", "md", "markdown", "rtf", "odt", "cbz",
-        "doc", "mobi", "azw3", "djvu", "cbr",
+        "doc", "mobi", "azw", "azw3", "prc", "djvu", "djv", "cbr",
     )
     val IMPORT_EXT = BOOK_EXT + "zip"
 
@@ -74,10 +74,10 @@ object BookParser {
         }
     }
 
-    /** Разбирает текстовую книгу. Для PDF и CBZ возвращает только название. */
+    /** Разбирает текстовую книгу. Для PDF, DJVU и комиксов возвращает только название. */
     fun parse(file: File, name: String, format: BookFormat = detect(file, name), sink: AssetSink = AssetSink { _, _ -> }): ParsedBook {
         if (!format.supported || format == BookFormat.ARCHIVE) throw BookException(BookError.UNSUPPORTED, format.label)
-        if (!format.isPaged && format != BookFormat.FB2 && format !in ZIPPED && file.length() > Limits.TEXT) throw BookException(BookError.TOO_LARGE)
+        if (!format.isPaged && format != BookFormat.FB2 && format !in ZIPPED && format != BookFormat.MOBI && file.length() > Limits.TEXT) throw BookException(BookError.TOO_LARGE)
         fun read() = when (format) {
             BookFormat.FB2 -> Fb2Parser.parse(file, sink)
             BookFormat.EPUB -> SafeZip(file).use { EpubParser(it, sink).parse() }
@@ -86,6 +86,7 @@ object BookParser {
             BookFormat.HTML -> html(Jsoup.parse(text(file)))
             BookFormat.MARKDOWN -> html(Jsoup.parse(Markdown.toHtml(text(file))))
             BookFormat.RTF -> RtfParser.parse(file.readBytes())
+            BookFormat.MOBI -> java.nio.channels.FileChannel.open(file.toPath()).use { MobiParser(it, sink).parse() }
             BookFormat.TXT -> TxtParser.parse(text(file))
             else -> ParsedBook(BookMeta(), emptyList())
         }

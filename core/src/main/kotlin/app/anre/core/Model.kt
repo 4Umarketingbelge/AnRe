@@ -50,12 +50,12 @@ data class ParsedBook(
 
 enum class BookFormat(val label: String, val supported: Boolean = true) {
     FB2("FB2"), EPUB("EPUB"), TXT("TXT"), PDF("PDF"), DOCX("DOCX"), HTML("HTML"), MARKDOWN("MD"),
-    RTF("RTF"), ODT("ODT"), CBZ("CBZ"), ARCHIVE("ZIP"),
-    DOC("DOC", false), MOBI("MOBI", false), DJVU("DJVU", false), CBR("CBR", false),
+    RTF("RTF"), ODT("ODT"), CBZ("CBZ"), ARCHIVE("ZIP"), MOBI("MOBI"), DJVU("DJVU"), CBR("CBR"),
+    DOC("DOC", false),
     UNKNOWN("?", false);
 
     /** Страницы с фиксированной геометрией: текст не перестраивается. */
-    val isPaged: Boolean get() = this == PDF || this == CBZ
+    val isPaged: Boolean get() = this == PDF || this == CBZ || this == CBR || this == DJVU
 }
 
 /** Сюда парсер складывает рисунки, чтобы не держать их в памяти. */
