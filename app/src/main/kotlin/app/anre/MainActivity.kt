@@ -95,6 +95,7 @@ import app.anre.data.TurnStyle
 import app.anre.ui.OpeningCover
 import app.anre.work.WebWorker
 import app.anre.ui.DictionariesScreen
+import app.anre.work.SyncWorker
 
 @Serializable
 sealed interface Route {
@@ -183,10 +184,18 @@ class MainActivity : ComponentActivity() {
         if (i == null) unlocked = true else unlock.launch(i)
     }
 
-    override fun onStop() { super.onStop(); visible = false; if (!isChangingConfigurations) stoppedAt = android.os.SystemClock.elapsedRealtime() }
+    override fun onStop() {
+        super.onStop()
+        visible = false
+        if (isChangingConfigurations) return
+        stoppedAt = android.os.SystemClock.elapsedRealtime()
+        app.scope.launch { if (app.settings.data.first().syncFile.isNotEmpty()) SyncWorker.soon(app) }
+    }
     override fun onStart() {
         super.onStart()
         visible = true
+        // Место с другого устройства нужно до того, как читатель откроет книгу.
+        app.scope.launch { app.sync.run() }
         if (stoppedAt > 0 && android.os.SystemClock.elapsedRealtime() - stoppedAt > 60_000) unlocked = false
     }
 

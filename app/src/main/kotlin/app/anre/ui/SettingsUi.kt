@@ -446,6 +446,7 @@ fun SettingsScreen() {
                 AutoBackup(s)
                 ActionRow(stringResource(R.string.restore), stringResource(R.string.restore_hint)) { openBackup.launch(arrayOf("application/zip", "application/octet-stream")) }
             }
+            item { Section(stringResource(R.string.sync)); SyncRows(s) }
             item {
                 Section(stringResource(R.string.privacy))
                 val secure = remember { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
@@ -538,6 +539,41 @@ private fun AutoBackup(s: AppSettings) {
     FlowRow(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
         OutlinedButton({ make() }, enabled = !busy) { Text(stringResource(R.string.auto_backup_now)) }
         TextButton({ runCatching { pick.launch(s.backupFolder.toUri()) } }) { Text(stringResource(R.string.other_folder)) }
+    }
+}
+
+/** Обмен между своими устройствами через файл в облаке. */
+@Composable
+private fun SyncRows(s: AppSettings) {
+    val app = LocalContext.current.app
+    var busy by remember { mutableStateOf(false) }
+    var foreign by remember { mutableStateOf(false) }
+    fun work(block: suspend () -> Unit) { busy = true; app.scope.launch { try { block() } finally { busy = false } } }
+    fun connect(uri: Uri?) {
+        if (uri != null) work { foreign = try { app.sync.connect(uri); false } catch (e: BookException) { true } catch (e: java.io.IOException) { true } catch (e: SecurityException) { true } }
+    }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { connect(it) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { connect(it) }
+    Hint(stringResource(R.string.sync_hint), Modifier.padding(horizontal = 20.dp))
+    val state = when {
+        busy -> stringResource(R.string.sync_busy)
+        foreign || s.syncProblem == "FOREIGN" -> stringResource(R.string.sync_foreign)
+        s.syncProblem == "ACCESS" -> stringResource(R.string.sync_access)
+        s.syncProblem.isNotEmpty() -> stringResource(R.string.sync_failed)
+        s.syncFile.isNotEmpty() && s.syncAt > 0 -> stringResource(R.string.sync_last, date(s.syncAt))
+        else -> ""
+    }
+    if (state.isNotEmpty()) Text(
+        state, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
+        color = if (!busy && (foreign || s.syncProblem.isNotEmpty())) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (s.syncFile.isEmpty() || s.syncProblem == "ACCESS") {
+        ActionRow(stringResource(R.string.sync_create), stringResource(R.string.sync_create_hint)) { runCatching { create.launch("AnRe-sync.anre") } }
+        ActionRow(stringResource(R.string.sync_open), stringResource(R.string.sync_open_hint)) { runCatching { open.launch(arrayOf("*/*")) } }
+    }
+    if (s.syncFile.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
+        OutlinedButton({ work { app.sync.run() } }, enabled = !busy) { Text(stringResource(R.string.sync_now)) }
+        TextButton({ app.update { it.copy(syncFile = "", syncProblem = "", syncAt = 0) } }) { Text(stringResource(R.string.sync_off)) }
     }
 }
 

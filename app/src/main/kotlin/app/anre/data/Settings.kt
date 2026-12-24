@@ -187,6 +187,11 @@ data class AppSettings(
     val backupFailed: Boolean = false,
     /** Копия, запись которой могла оборваться. */
     val backupDraft: String = "",
+    /** Общий файл в облаке читателя, через который обмениваются его устройства. */
+    val syncFile: String = "",
+    val syncAt: Long = 0,
+    /** Почему не вышел последний обмен: FOREIGN, ACCESS, FAILED или пусто. */
+    val syncProblem: String = "",
     // Новые версии приложения
     val autoUpdate: Boolean = false,
     /** Папка Google Диска вместо страницы проекта. */
@@ -241,7 +246,7 @@ data class AppSettings(
 @Serializable
 data class CloudFolder(val link: String, val title: String = "")
 
-private object SettingsSerializer : Serializer<AppSettings> {
+internal object SettingsSerializer : Serializer<AppSettings> {
     override val defaultValue = AppSettings()
     override suspend fun readFrom(input: InputStream): AppSettings = try {
         AppJson.decodeFromString(AppSettings.serializer(), input.readBytes().decodeToString())

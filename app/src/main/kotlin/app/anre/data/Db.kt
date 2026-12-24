@@ -199,6 +199,7 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertSessions(s: List<Session>)
     @Query("UPDATE sessions SET bookId = :to WHERE bookId = :from") suspend fun moveSessions(from: String, to: String)
     @Query("DELETE FROM sessions") suspend fun clearSessions()
+    @Query("DELETE FROM sessions WHERE start < :at") suspend fun clearSessionsBefore(at: Long)
 
     @Query("SELECT * FROM shelves ORDER BY name") fun shelves(): Flow<List<Shelf>>
     @Query("SELECT * FROM shelf_books") fun shelfBooks(): Flow<List<ShelfBook>>

@@ -126,6 +126,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 
 val MARK_COLORS = listOf(0xFFE3BE78, 0xFFA796D0, 0xFF7DB88F, 0xFF76A9D8, 0xFFDC7F78).map(::Color)
 
@@ -250,6 +252,28 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     var hintFor by remember { mutableLongStateOf(900L) }
     fun flash(t: String, millis: Long = 900) { hint = t; hintFor = millis; hintAt = System.nanoTime() }
     LaunchedEffect(hintAt) { delay(hintFor); hint = null }
+    // На другом устройстве ушли дальше. Если здесь ещё не листали — переходим сами, иначе спрашиваем.
+    var offer by remember { mutableStateOf<Pair<Anchor, String>?>(null) }
+    val began = remember { model.position }
+    DisposableEffect(Unit) {
+        val ids = model.volumes.map { it.book.id }
+        app.sync.opened(ids)
+        onDispose { app.sync.closed(ids) }
+    }
+    LaunchedEffect(Unit) {
+        app.sync.arrived.collect { a ->
+            if (a.bookId != model.book.id) return@collect
+            val to = model.global(a.bookId, a.place)
+            if (to == model.position) return@collect
+            if (model.position == began && speaking?.playing != true) { model.go(to); flash(context.getString(R.string.moved_from_other), 3_000) } else offer = to to a.title
+        }
+    }
+    offer?.let { (to, title) ->
+        AlertDialog(
+            { offer = null }, title = { Text(stringResource(R.string.other_place)) }, text = { Text(stringResource(R.string.other_place_hint, title.ifBlank { stringResource(R.string.chapter_n, to.chapter + 1) })) },
+            confirmButton = { TextButton({ model.go(to); offer = null }) { Text(stringResource(R.string.go_there)) } }, dismissButton = { TextButton({ offer = null }) { Text(stringResource(R.string.stay_here)) } },
+        )
+    }
 
     // Начался другой том: говорим об этом, ведь переход незаметен.
     var tome by remember(model) { mutableStateOf(model.book.id) }

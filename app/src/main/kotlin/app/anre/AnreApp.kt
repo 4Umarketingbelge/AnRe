@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import app.anre.work.BackupWorker
 import app.anre.tts.AudioBook
 import app.anre.data.Dictionaries
+import app.anre.data.Sync
 
 class AnreApp : Application(), Configuration.Provider {
     // WorkManager поднимается при первом обращении, а не на каждом запуске.
@@ -90,6 +91,7 @@ class AnreApp : Application(), Configuration.Provider {
         }
     }
     val backup by lazy { Backup(this, library, settings) }
+    val sync by lazy { Sync(this, library, settings) }
 
     override fun onCreate() {
         super.onCreate()

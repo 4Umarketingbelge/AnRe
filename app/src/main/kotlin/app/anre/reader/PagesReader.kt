@@ -127,6 +127,10 @@ fun PagesReader(book: Book, startPage: Int?, onClose: () -> Unit, onOpenBook: (S
     val marked = notes.firstOrNull { it.kind == NoteKind.BOOKMARK && it.chapter == page }
     fun go(p: Int) { if (p >= src.count) finished = true else if (p >= 0) { page = p; jump++; zoom = 1f; pan = Offset.Zero } }
 
+    val began = remember { page }
+    DisposableEffect(book.id) { app.sync.opened(listOf(book.id)); onDispose { app.sync.closed(listOf(book.id)) } }
+    LaunchedEffect(book.id) { app.sync.arrived.collect { if (it.bookId == book.id && page == began) go(it.place.chapter.coerceAtMost(src.count - 1)) } }
+
     val session = remember { SessionTracker(app) }
     suspend fun save() = app.dao.setPosition(book.id, page, 0, 0, "", "${page + 1} / ${src.count}", (page + 1f) / src.count, System.currentTimeMillis())
     LaunchedEffect(page) { session.jumped(); delay(500); save() }
