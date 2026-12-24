@@ -527,6 +527,15 @@ private fun NetworkSettings() {
         SwitchRow(stringResource(R.string.wifi_only), s.wifiOnly) { v -> set { it.copy(wifiOnly = v) } }
         Choice(listOf(3, 6, 12, 24), { it == s.checkHours }, { stringResource(R.string.every_hours, it) }) { v -> set { it.copy(checkHours = v) } }
     }
+    SwitchRow(stringResource(R.string.author_today_tab), s.authorTodayTab, stringResource(R.string.author_today_tab_hint)) { v -> set { it.copy(authorTodayTab = v) } }
+    val snackbar = LocalSnackbar.current
+    val done = stringResource(R.string.sites_forgotten)
+    ActionRow(stringResource(R.string.sites_forget), stringResource(R.string.sites_forget_hint)) {
+        app.sources.forgetSites()
+        // WebView на устройстве может не быть вовсе.
+        runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null); android.webkit.WebStorage.getInstance().deleteAllData() }
+        app.scope.launch { snackbar.showSnackbar(done) }
+    }
 }
 
 @Composable

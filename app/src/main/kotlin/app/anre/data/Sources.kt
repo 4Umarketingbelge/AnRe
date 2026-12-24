@@ -7,11 +7,16 @@ import app.anre.core.BookException
 import app.anre.core.BookParser
 import app.anre.core.Feed
 import app.anre.core.FeedParser
+import app.anre.core.Ao3File
+import app.anre.core.BookSite
+import app.anre.core.BookSites
+import app.anre.core.Completion
 import app.anre.core.FicLinks
 import app.anre.core.Limits
 import app.anre.core.TextDecoder
 import app.anre.core.UrlPolicy
 import app.anre.core.copyLimited
+import androidx.core.content.edit
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -35,6 +40,10 @@ class BadAddress : IOException("address is not allowed")
 /** Сайт не умеет https. Скачивать ли без шифрования, решает читатель. */
 class Insecure : IOException("https is not supported")
 class NotABook : IOException("got a web page instead of a book")
+/** Книгу с этого сайта берут на его странице, а не по ссылке. */
+class SiteOnly(val url: String) : IOException("the file is taken on the site itself")
+/** Правила сайта запрещают программам читать его страницы. */
+class SiteForbids : IOException("the site does not allow apps")
 /** [wait] — через сколько секунд сайт просит зайти снова. */
 class HttpError(val code: Int, val wait: Int? = null) : IOException("HTTP $code")
 
@@ -46,11 +55,12 @@ class Http(
 ) {
     class Download(val file: File, val name: String, val type: String, val url: String)
 
-    suspend fun get(rawUrl: String, to: File, limit: Long, insecure: Boolean = false, patience: Int = 30_000): Download = withContext(Dispatchers.IO) {
+    suspend fun get(rawUrl: String, to: File, limit: Long, insecure: Boolean = false, patience: Int = 30_000, headers: Map<String, String> = emptyMap()): Download = withContext(Dispatchers.IO) {
         if (!allowed()) throw NetworkDisabled()
         fun address(raw: String) = (if (insecure && UrlPolicy.isWeb(raw.trim())) raw.trim() else UrlPolicy.normalize(raw)) ?: throw BadAddress()
         var plain = UrlPolicy.isWeb(rawUrl.trim())
         var url = address(rawUrl)
+        val home = URL(url).host
         repeat(6) {
             val c = open(url)
             // Дочитанное соединение остаётся открытым для следующего запроса: каталог с обложками не должен выглядеть для сайта как атака.
@@ -61,6 +71,8 @@ class Http(
                 c.connectTimeout = 15_000
                 c.readTimeout = patience
                 c.setRequestProperty("User-Agent", "AnRe/3.0")
+                // Вход читателя принадлежит только тому сайту, где он вошёл: по перенаправлению на чужой адрес он не уходит.
+                if (URL(url).host == home) headers.forEach(c::setRequestProperty)
                 val code = try { c.responseCode } catch (e: IOException) {
                     throw if (plain && url.startsWith("https:", ignoreCase = true) && e !is UnknownHostException) Insecure() else e
                 }
@@ -89,24 +101,26 @@ class Http(
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
     }
 
-    private fun fileName(disposition: String?, url: String, type: String): String {
-        val header = disposition?.let {
-            Regex("""filename\*=(?:UTF-8|utf-8)''([^;]+)""").find(it)?.groupValues?.get(1)?.let { v -> runCatching { URLDecoder.decode(v, "UTF-8") }.getOrNull() }
-                ?: Regex("""filename="?([^";]+)"?""").find(it)?.groupValues?.get(1)
+    companion object {
+        fun fileName(disposition: String?, url: String, type: String): String {
+            val header = disposition?.let {
+                Regex("""filename\*=(?:UTF-8|utf-8)''([^;]+)""").find(it)?.groupValues?.get(1)?.let { v -> runCatching { URLDecoder.decode(v, "UTF-8") }.getOrNull() }
+                    ?: Regex("""filename="?([^";]+)"?""").find(it)?.groupValues?.get(1)
+            }
+            val name = (header ?: runCatching { URLDecoder.decode(URL(url).path, "UTF-8") }.getOrDefault("")).trimEnd('/').substringAfterLast('/').ifEmpty { "book" }
+            if (BookParser.extension(name) in BookParser.IMPORT_EXT) return name
+            val ext = when {
+                "fictionbook" in type || "fb2" in type -> "fb2"
+                "epub" in type -> "epub"
+                "mobipocket" in type -> "mobi"
+                "html" in type -> "html"
+                "pdf" in type -> "pdf"
+                "zip" in type -> "zip"
+                "plain" in type -> "txt"
+                else -> return name
+            }
+            return "$name.$ext"
         }
-        val name = (header ?: runCatching { URLDecoder.decode(URL(url).path, "UTF-8") }.getOrDefault("")).trimEnd('/').substringAfterLast('/').ifEmpty { "book" }
-        if (BookParser.extension(name) in BookParser.IMPORT_EXT) return name
-        val ext = when {
-            "fictionbook" in type || "fb2" in type -> "fb2"
-            "epub" in type -> "epub"
-            "mobipocket" in type -> "mobi"
-            "html" in type -> "html"
-            "pdf" in type -> "pdf"
-            "zip" in type -> "zip"
-            "plain" in type -> "txt"
-            else -> return name
-        }
-        return "$name.$ext"
     }
 }
 
@@ -117,19 +131,146 @@ data class WebState(val url: String, val title: String = "", val done: Int = 0, 
 
 data class CheckReport(val books: List<Pair<Book, UpdateResult>>, val items: List<FeedItem>, val errors: Int)
 
-class Sources(private val library: Library, private val http: Http) {
+/** Что известно о книгах с сайтов: сколько глав оглавления уже в книге и какой ссылкой читатель взял файл. */
+class SiteMarks(context: Context) {
+    private val prefs = context.getSharedPreferences("sites", Context.MODE_PRIVATE)
+    fun have(work: String): Int? = prefs.getInt("have $work", -1).takeIf { it >= 0 }
+    fun have(work: String, chapters: Int) = prefs.edit { putInt("have $work", chapters) }
+    fun file(work: String): String? = prefs.getString("file $work", null)
+    fun file(work: String, url: String) = prefs.edit { putString("file $work", url) }
+    /** Страница «Моя библиотека» на Author.Today. */
+    var library: String?
+        get() = prefs.getString("library", null)
+        set(v) = prefs.edit { putString("library", v) }
+    /** Страница, на которой читатель оставил вкладку Author.Today. */
+    var last: String?
+        get() = prefs.getString("last", null)
+        set(v) = prefs.edit { putString("last", v) }
+    fun hint(site: BookSite) = !prefs.getBoolean("hint ${site.name}", false)
+    fun hintSeen(site: BookSite) = prefs.edit { putBoolean("hint ${site.name}", true) }
+    fun clear() = prefs.edit { clear() }
+}
+
+/** Чем кончилось скачивание на странице сайта. */
+sealed interface SiteFile {
+    data class Shelf(val result: ImportResult) : SiteFile
+    data class Update(val book: Book, val result: UpdateResult) : SiteFile
+}
+
+class Sources(private val library: Library, private val http: Http, val marks: SiteMarks, private val cookies: (String) -> String? = { null }) {
     private val dao = library.dao
 
     /** [title] и [type] известны, когда книга взята из каталога. */
     suspend fun importUrl(url: String, title: String = "", type: String = "", insecure: Boolean = false): List<ImportResult> {
+        if (BookSites.isClosed(url)) throw SiteForbids()
+        if (BookSites.of(url)?.direct == false) throw SiteOnly(url)
         val temp = library.files.temp()
         return try {
             var d = http.get(FicLinks.direct(url), temp, Limits.FILE, insecure)
+            if (isPage(d) && BookSites.of(url) == BookSite.AO3) d = ao3(d, temp)
             // Вместо недоступной книги сайты часто присылают обычную страницу: на полке ей не место.
-            if (type.isNotEmpty() && "html" !in type && isPage(d)) throw NotABook()
-            if (isPage(d)) d = assemble(d, temp, insecure) ?: throw NotABook()
+            else if (isPage(d)) d = if (type.isNotEmpty() && "html" !in type) throw NotABook() else assemble(d, temp, insecure) ?: throw NotABook()
             library.import(temp, bookName(d.name, title), sourceUrl = url)
         } finally { temp.delete() }
+    }
+
+    /** Файл AO3 — одна большая страница: раскладываем её на главы. */
+    private suspend fun ao3(d: Http.Download, temp: File): Http.Download {
+        val html = withContext(Dispatchers.Default) { Ao3File.book(TextDecoder.decode(temp.readBytes()), d.url) } ?: throw NotABook()
+        temp.writeText(html)
+        return Http.Download(temp, "ao3.html", "text/html", d.url)
+    }
+
+    // ---------- Сайты, где читатель берёт файл сам ----------
+
+    /** Скачивает файл, кнопку которого читатель нажал на странице сайта [page], с его же входом. [listed] — сколько глав показывает эта страница. */
+    suspend fun fromSite(url: String, page: String, agent: String, listed: Int = 0): SiteFile {
+        val temp = library.files.temp()
+        return try {
+            val d = http.get(url, temp, Limits.FILE, headers = buildMap { put("User-Agent", agent); put("Referer", page); cookies(url)?.let { put("Cookie", it) } })
+            accept(d, url, page, listed)
+        } finally { temp.delete() }
+    }
+
+    /** Файл уже на устройстве: ставит его на полку или дописывает главы в книгу, которая на ней стоит. */
+    suspend fun accept(file: Http.Download, url: String, page: String, listed: Int = 0): SiteFile {
+        var d = file
+        if (isPage(d)) d = if (BookSites.of(page) == BookSite.AO3) ao3(d, d.file) else throw NotABook()
+        val site = BookSites.of(page)
+        val work = site?.work(page) ?: site?.work(url)
+        val own = if (work == null) null else dao.allBooks().firstOrNull { it.ready && !it.bookFormat.isPaged && site?.work(it.sourceUrl) == work }
+        val r = if (own != null) {
+            val u = library.offerUpdate(own.id, d.file, d.name)
+            if (u == UpdateResult.Same && announced(own)) dao.clearNew(own.id)
+            SiteFile.Update(own, u)
+        } else {
+            val got = library.import(d.file, d.name, sourceUrl = work.orEmpty()).firstOrNull() ?: ImportResult.Failed(d.name, app.anre.core.BookError.EMPTY)
+            // За дописываемой книгой следим сразу, законченная уже не изменится.
+            when (got) {
+                is ImportResult.Added -> if (work != null && got.book.completion != Completion.DONE.name) library.edit(got.book.id) { it.copy(subscribed = true) }
+                is ImportResult.Duplicate -> if (work != null && got.book.sourceUrl.isEmpty()) library.edit(got.book.id) { it.copy(sourceUrl = work) }
+                else -> {}
+            }
+            SiteFile.Shelf(got)
+        }
+        if (work != null && (r as? SiteFile.Shelf)?.result !is ImportResult.Failed) {
+            marks.file(work, url)
+            if (listed > 0) marks.have(work, listed)
+            // Книга теперь на полке, отдельная лента её глав больше не нужна.
+            removeFeed(work)
+        }
+        return r
+    }
+
+    /** О главах сообщено, но в книге их ещё нет. */
+    private fun announced(b: Book) = !b.pending && b.newChapters > 0 && b.firstNewChapter == null
+
+    /** Читатель пошёл на сайт за новыми главами: больше о них не напоминаем. */
+    suspend fun seenOnSite(b: Book) {
+        if (!announced(b)) return
+        val work = BookSites.of(b.sourceUrl)?.work(b.sourceUrl) ?: return
+        marks.have(work)?.let { marks.have(work, it + b.newChapters) }
+        dao.clearNew(b.id)
+    }
+
+    /** Сверяет книгу с оглавлением на странице, открытой всем. Входит на сайт от имени читателя только там, где файл разрешено взять повторно. */
+    private suspend fun checkSite(book: Book, site: BookSite, work: String): UpdateResult {
+        val toc = feed(work).entries.map { it.title }
+        val have = marks.have(work) ?: BookSites.have(toc, library.files.index(library.files.content(book.id)).chapters.map { it.title }).also { marks.have(work, it) }
+        val fresh = toc.size - have
+        if (fresh <= 0) return UpdateResult.Same
+        val link = marks.file(work).takeIf { site.renews }
+        val cookie = link?.let(cookies)
+        if (link != null && cookie != null) {
+            val temp = library.files.temp()
+            try {
+                val d = http.get(link, temp, Limits.FILE, headers = mapOf("Cookie" to cookie, "Referer" to work))
+                val r = if (isPage(d)) UpdateResult.Same else library.offerUpdate(book.id, temp, d.name)
+                if (r != UpdateResult.Same) { marks.have(work, toc.size); return r }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { /* Вход устарел или автор закрыл скачивание: скажем о главах, а файл читатель возьмёт сам. */ } finally { temp.delete() }
+        }
+        if (announced(book) && book.newChapters == fresh) return UpdateResult.Same
+        if (!book.pending) library.edit(book.id) { it.copy(newChapters = fresh, firstNewChapter = null) }
+        return UpdateResult.OnSite(fresh)
+    }
+
+    fun forgetSites() { marks.clear(); siteLibrary.value = null }
+
+    val siteLibrary = MutableStateFlow(marks.library)
+    fun rememberLibrary(url: String) { if (BookSites.isLibrary(url)) { marks.library = url; siteLibrary.value = url } }
+
+    /** Следит за каждой книгой из списка. Возвращает, за сколькими получилось: книгу могли снять с публикации. */
+    suspend fun followAll(works: List<String>): Int {
+        val feeds = dao.allFeeds().map { it.url }.toSet()
+        val books = dao.allBooks().filter { it.sourceUrl.isNotEmpty() }
+        var count = 0
+        for (w in works.mapNotNull { u -> BookSites.of(u)?.work(u) }.distinct()) {
+            val own = books.firstOrNull { BookSites.of(it.sourceUrl)?.work(it.sourceUrl) == w }
+            if (own != null) library.edit(own.id) { it.copy(subscribed = true) }
+            else if (w !in feeds) try { addFeed(w); delay(pause) } catch (e: HttpError) { continue } catch (e: NotABook) { continue }
+            count++
+        }
+        return count
     }
 
     // ---------- Произведение с сайта ----------
@@ -247,12 +388,12 @@ class Sources(private val library: Library, private val http: Http) {
         val temp = library.files.temp()
         return try {
             val d = http.get(url, temp, 8L * 1024 * 1024)
-            withContext(Dispatchers.Default) { TextDecoder.decode(temp.readBytes()).let { if (Wikisource.owns(url)) Wikisource.parse(it, url) else FreeLibraries.complete(url, FeedParser.parse(it, d.url)) } }
+            withContext(Dispatchers.Default) { TextDecoder.decode(temp.readBytes()).let { if (Wikisource.owns(url)) Wikisource.parse(it, url) else if (BookSites.of(url)?.let { it.toc != null && it.work(url) != null } == true) BookSites.chapters(it, url) ?: throw NotABook() else FreeLibraries.complete(url, FeedParser.parse(it, d.url)) } }
         } finally { temp.delete() }
     }
 
     suspend fun addFeed(url: String): Feed {
-        val clean = UrlPolicy.normalize(url) ?: throw BadAddress()
+        val clean = UrlPolicy.normalize(url)?.let { u -> BookSites.of(u)?.takeIf { it.toc != null }?.work(u) ?: u } ?: throw BadAddress()
         val feed = feed(clean)
         dao.save(FeedSource(clean, feed.title.ifBlank { clean }, feed.isOpds, subscribed = !feed.isOpds, checkedAt = System.currentTimeMillis()))
         // Записи, существовавшие до подписки, новыми не считаются.
@@ -269,10 +410,15 @@ class Sources(private val library: Library, private val http: Http) {
     suspend fun checkBook(book: Book): UpdateResult {
         val temp = library.files.temp()
         try {
-            var d: Http.Download? = http.get(FicLinks.direct(book.sourceUrl), temp, Limits.FILE)
-            // Собранную с сайта книгу целиком скачиваем заново, только когда глав стало больше.
-            if (isPage(d!!)) d = assemble(d, temp, false, book.chapters)
-            val r = if (d == null) UpdateResult.Same else library.offerUpdate(book.id, temp, d.name)
+            if (BookSites.isClosed(book.sourceUrl)) throw SiteForbids()
+            val site = BookSites.of(book.sourceUrl)
+            val work = site?.takeIf { it.toc != null }?.work(book.sourceUrl)
+            val r = if (work != null) checkSite(book, site, work) else {
+                var d: Http.Download? = http.get(FicLinks.direct(book.sourceUrl, if (book.format == "EPUB") "epub" else "html"), temp, Limits.FILE)
+                // Собранную с сайта книгу целиком скачиваем заново, только когда глав стало больше.
+                if (isPage(d!!)) d = if (site == BookSite.AO3) { if (book.format == "EPUB") throw NotABook() else ao3(d, temp) } else assemble(d, temp, false, book.chapters)
+                if (d == null) UpdateResult.Same else library.offerUpdate(book.id, temp, d.name)
+            }
             library.edit(book.id) { it.copy(checkedAt = System.currentTimeMillis()) }
             dao.log(CheckLog(at = System.currentTimeMillis(), title = book.title, result = describe(r), failed = false))
             return r
@@ -289,6 +435,7 @@ class Sources(private val library: Library, private val http: Http) {
         val books = ArrayList<Pair<Book, UpdateResult>>()
         for (b in dao.subscribedBooks()) {
             try {
+                if (BookSites.of(b.sourceUrl) != null) delay(pause)
                 val r = checkBook(b)
                 if (r != UpdateResult.Same) books += b to r
             } catch (e: CancellationException) { throw e } catch (e: Exception) { errors++ }
@@ -296,6 +443,7 @@ class Sources(private val library: Library, private val http: Http) {
         val items = ArrayList<FeedItem>()
         for (f in dao.allFeeds().filter { it.subscribed }) {
             try {
+                if (BookSites.of(f.url) != null) delay(pause)
                 val known = dao.knownItems(f.url).toSet()
                 val fresh = feed(f.url).entries.filter { it.id !in known }.map { it.item(f.url, unread = true) }
                 dao.insertItems(fresh)
@@ -314,6 +462,7 @@ class Sources(private val library: Library, private val http: Http) {
     private fun describe(r: UpdateResult) = when (r) {
         UpdateResult.Same -> "="
         is UpdateResult.Appended -> "+${r.count}"
+        is UpdateResult.OnSite -> "+${r.count}"
         is UpdateResult.NeedsReview -> "+${r.diff.added.size} ~${r.diff.changed.size} −${r.diff.removed.size}"
     }
     private fun describe(e: Exception) = when (e) {

@@ -848,4 +848,38 @@
         <item quantity="one">%d day in a row</item>
         <item quantity="other">%d days in a row</item>
     </plurals>
+    <string name="sites">Book sites</string>
+    <string name="sites_hint">The site opens right here: search, sign in and tap Download as in a browser. The file goes straight to your shelf.</string>
+    <string name="site_author_today">Sign in on the site and read here: the tab remembers where you stopped. The bell tells you about new chapters. Books whose author allows it have a download button, and AnRe adds new chapters to those by itself.</string>
+    <string name="site_ficbook">Downloading on Ficbook may need a paid account. Without one, tap the bell on a work page: AnRe will tell you about new parts.</string>
+    <string name="site_fanfics_me">The site gives files after you sign in. The bell on a work page watches for new chapters.</string>
+    <string name="site_samlib">Open a work and tap “Add to shelf” above. AnRe then keeps it up to date.</string>
+    <string name="site_ao3">On a work page tap Download → HTML. The site has temporarily turned other formats off.</string>
+    <string name="site_open">Open on the site</string>
+    <string name="site_add">Add to shelf</string>
+    <string name="site_unfollow">Stop watching for new chapters</string>
+    <string name="site_browser">Open in the browser</string>
+    <string name="site_news">New chapters on the site: %1$d</string>
+    <string name="site_followed">AnRe will tell you about new chapters</string>
+    <string name="site_unfollowed">No longer watching</string>
+    <string name="site_no_file">The site did not give the file. Check that you are signed in and that this book may be downloaded.</string>
+    <string name="site_no_follow">The site does not show the contents to apps, so this book cannot be watched.</string>
+    <string name="site_only">This site gives books only on its own pages. Open it under Book sites.</string>
+    <string name="site_forbids">The rules of this site do not let apps download texts.</string>
+    <string name="sites_forget">Sign out of all sites</string>
+    <string name="sites_forget_hint">Erases sign-ins and data of the sites opened in AnRe. Books stay on the shelf.</string>
+    <string name="sites_forgotten">Site sign-ins erased</string>
+    <string name="site_manual">Background checks are off</string>
+    <string name="site_library">My library</string>
+    <string name="site_library_sign_in">Sign in on the site and tap again: AnRe will then find your library</string>
+    <string name="site_library_empty">There are no books on this page</string>
+    <string name="site_follow_library">Watch all books on this page</string>
+    <string name="site_follow_all_hint">AnRe will look at the public contents of each book and tell you about new chapters.</string>
+    <string name="site_follow_done">Watching books: %1$d of %2$d</string>
+    <string name="watch">Watch</string>
+    <plurals name="site_follow_all"><item quantity="one">Watch %d book?</item><item quantity="other">Watch %d books?</item></plurals>
+    <string name="tab_author_today">Author.T</string>
+    <string name="author_today_tab">Author.Today tab</string>
+    <string name="author_today_tab_hint">A tab below with your account on the site, for reading right there. Books do not go to the shelf by themselves.</string>
+    <string name="site_network_off">Author.Today opens here: sign in and read what you follow. AnRe needs network access for that. To hide the tab: Options → Network.</string>
 </resources>

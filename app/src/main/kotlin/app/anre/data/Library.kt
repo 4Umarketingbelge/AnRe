@@ -58,6 +58,8 @@ sealed interface UpdateResult {
     data object Same : UpdateResult
     data class Appended(val count: Int) : UpdateResult
     data class NeedsReview(val diff: BookDiff) : UpdateResult
+    /** Главы вышли на сайте, но файл с ними читатель берёт там сам. */
+    data class OnSite(val count: Int) : UpdateResult
 }
 
 data class ContentHit(val book: Book, val anchor: Anchor, val snippet: String, val match: IntRange)
@@ -625,6 +627,12 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
 
     /** Сравнивает новый файл с сохранённым. Дописанные главы принимает сразу, переписанные откладывает до решения. */
     suspend fun offerUpdate(id: String, file: File, name: String): UpdateResult = withContext(Dispatchers.IO) {
+        // Сайты часто отдают FB2 в архиве: сравниваем книгу, которая внутри.
+        if (BookParser.detect(file, name) == BookFormat.ARCHIVE) {
+            var inner: UpdateResult? = null
+            BookParser.extractArchive(file, files.temp().also { it.delete() }.parentFile!!) { n, f -> if (inner == null) inner = runBlocking { offerUpdate(id, f, n) } }
+            return@withContext inner ?: throw BookException(BookError.EMPTY)
+        }
         prepare(id)
         writing.withLock {
             val book = dao.book(id) ?: throw BookException(BookError.DAMAGED)

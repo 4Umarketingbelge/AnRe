@@ -1,5 +1,6 @@
 package app.anre
 
+import app.anre.data.SiteMarks
 import java.io.IOException
 import app.anre.data.ImportResult
 import app.anre.core.BookError
@@ -71,8 +72,10 @@ open class AnreApp : Application(), Configuration.Provider {
     val audio by lazy { AudioBook(this) }
     val lan by lazy { LanShare(this, library, scope) }
     val audiobooks by lazy { Audiobooks(this, library) }
-    val http by lazy { Http(this) { settings.data.first().network } }
-    val sources by lazy { Sources(library, http) }
+    val http by lazy { Http(this, ::connect) { settings.data.first().network } }
+    /** Проверки подставляют сюда готовые ответы вместо сети. */
+    protected open fun connect(url: String) = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+    val sources by lazy { Sources(library, http, SiteMarks(this)) { url -> runCatching { android.webkit.CookieManager.getInstance().getCookie(url) }.getOrNull() } }
     val cloud by lazy {
         Cloud(library, http) { link, title -> settings.updateData { s -> s.copy(clouds = s.clouds.map { if (it.link == link) it.copy(title = title) else it }) } }
     }

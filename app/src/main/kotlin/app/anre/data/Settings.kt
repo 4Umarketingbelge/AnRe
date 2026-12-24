@@ -178,6 +178,8 @@ data class AppSettings(
     // Сеть: по умолчанию приложение никуда не обращается
     val network: Boolean = false,
     val backgroundChecks: Boolean = false,
+    /** Вкладка Author.Today внизу экрана. */
+    val authorTodayTab: Boolean = true,
     val wifiOnly: Boolean = true,
     val checkHours: Int = 12,
     /** Папки Google Диска и Dropbox, открытые по ссылке. */

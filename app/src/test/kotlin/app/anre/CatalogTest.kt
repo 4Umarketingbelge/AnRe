@@ -39,6 +39,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import app.anre.core.Wikisource
 import app.anre.data.HttpError
+import app.anre.data.SiteMarks
 import app.anre.data.Sources
 
 /** Каталог, устроенный как большие русские библиотеки: 20 книг на страницу, первой у книги идёт ссылка на автора. */
@@ -216,7 +217,7 @@ class CatalogTest : UiTest() {
                 override fun connect() = Unit
             }
         }) { true }
-        val sources = Sources(app.library, http)
+        val sources = Sources(app.library, http, SiteMarks(app))
         val novels = sources.feed(Wikisource.ROOT).entries.first { it.title == "Романы" }.navigation!!.url
         assertTrue(tried.isEmpty())
         assertEquals("На Луне", sources.feed(novels).entries.single().title)

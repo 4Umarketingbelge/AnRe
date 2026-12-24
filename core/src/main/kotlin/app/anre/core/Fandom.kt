@@ -15,8 +15,11 @@ object FicLinks {
     /** Адрес произведения, упомянутый в самой книге. */
     fun find(text: String): String? = AO3.find(text)?.let { "https://archiveofourown.org/works/" + it.groupValues[1] }
 
-    /** Страница произведения → файл EPUB, который сайт сам предлагает скачать. Остальные ссылки не меняются. */
-    fun direct(url: String): String = AO3.find(url)?.takeIf { it.range.first == 0 }?.let { "https://archiveofourown.org/downloads/${it.groupValues[1]}/work.epub" } ?: url
+    /**
+     * Страница произведения → файл, который сайт сам предлагает скачать. Остальные ссылки не меняются.
+     * С ноября 2026 года AO3 отдаёт только HTML; книга, взятая раньше в EPUB, сверяется с EPUB, чтобы разница форматов не выглядела правкой текста.
+     */
+    fun direct(url: String, type: String = "html"): String = AO3.find(url)?.takeIf { it.range.first == 0 }?.let { "https://archiveofourown.org/downloads/${it.groupValues[1]}/work.$type" } ?: url
 }
 
 /**

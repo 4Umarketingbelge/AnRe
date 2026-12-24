@@ -56,7 +56,7 @@ val OPTIONS: List<Option> = buildList {
         add(Option(this, R.string.keep_copies, R.string.keep_copies_hint)); add(Option(this, R.string.auto_fandom, R.string.auto_fandom_hint)); add(Option(this, R.string.fandoms, R.string.fandoms_hint))
         all(this, R.string.moon_title)
     }
-    with(SettingsPart.NETWORK) { add(Option(this, R.string.allow_network, R.string.network_hint)); add(Option(this, R.string.background_checks, R.string.background_hint)) }
+    with(SettingsPart.NETWORK) { add(Option(this, R.string.allow_network, R.string.network_hint)); add(Option(this, R.string.background_checks, R.string.background_hint)); add(Option(this, R.string.author_today_tab, R.string.author_today_tab_hint)); add(Option(this, R.string.sites_forget, R.string.sites_forget_hint)) }
     with(SettingsPart.BACKUP) {
         add(Option(this, R.string.auto_backup, R.string.auto_backup_hint)); add(Option(this, R.string.backup_full, R.string.backup_full_hint)); add(Option(this, R.string.backup_marks, R.string.backup_marks_hint))
         add(Option(this, R.string.restore, R.string.restore_hint)); add(Option(this, R.string.sync, R.string.sync_hint)); add(Option(this, R.string.lan_devices, R.string.lan_devices_hint))

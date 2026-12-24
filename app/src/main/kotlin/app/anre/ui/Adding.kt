@@ -1,5 +1,6 @@
 package app.anre.ui
 
+import app.anre.core.BookSites
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -203,7 +204,10 @@ fun WebBar() {
                     }
                     e != null -> {
                         Hint(if (e is HttpError && e.code in setOf(401, 403, 429, 503) || e is NotABook) stringResource(R.string.web_refused) else networkDetails(context, e))
-                        TextButton({ WebWorker.start(context, w.url) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.retry)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            TextButton({ WebWorker.start(context, w.url) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.retry)) }
+                            if (BookSites.of(w.url) != null && nav.top !is Route.Site) TextButton({ context.app.sources.web.value = null; nav.open(Route.Site(w.url)) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.site_open)) }
+                        }
                     }
                     else -> {
                         val r = w.results.orEmpty()

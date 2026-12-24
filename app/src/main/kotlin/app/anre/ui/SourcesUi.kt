@@ -53,7 +53,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import app.anre.work.WebWorker
 import androidx.compose.material.icons.filled.Add
+import app.anre.core.BookSite
+import app.anre.core.BookSites
 import app.anre.core.FreeLibraries
+import app.anre.data.SiteForbids
+import app.anre.data.SiteOnly
 import app.anre.core.Wikisource
 import app.anre.data.FeedSource
 
@@ -61,6 +65,8 @@ fun networkMessage(c: Context, e: Exception): String = when (e) {
     is NetworkDisabled -> c.getString(R.string.network_off_hint)
     is Insecure -> c.getString(R.string.cat_insecure)
     is NotABook -> c.getString(R.string.not_a_book)
+    is SiteOnly -> c.getString(R.string.site_only)
+    is SiteForbids -> c.getString(R.string.site_forbids)
     is BadAddress -> c.getString(R.string.bad_address)
     is HttpError -> c.getString(R.string.http_error, e.code)
     is BookException -> c.getString(errorLabel(e.error))
@@ -76,7 +82,7 @@ fun networkMessage(c: Context, e: Exception): String = when (e) {
 
 /** То же сообщение и техническая причина под ним: по ней видно, что именно сломалось. */
 fun networkDetails(c: Context, e: Exception): String =
-    networkMessage(c, e) + if (e is NetworkDisabled || e is BadAddress || e is HttpError || e is BookException || e is Insecure || e is NotABook || e is CloudClosed || e is NoSpace) "" else "\n\n" + e.toString().take(300)
+    networkMessage(c, e) + if (e is NetworkDisabled || e is BadAddress || e is HttpError || e is BookException || e is Insecure || e is NotABook || e is SiteOnly || e is SiteForbids || e is CloudClosed || e is NoSpace) "" else "\n\n" + e.toString().take(300)
 
 @Composable
 fun SourcesScreen() {
@@ -124,17 +130,22 @@ fun SourcesScreen() {
             if (items.isNotEmpty()) {
                 item { Section(stringResource(R.string.feed_news)) }
                 items(items, key = { it.feedUrl + "\n" + it.itemId }) { i ->
-                    Row(Modifier.fillMaxWidth().clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, i.url.toUri())) }; app.scope.launch { app.dao.markRead(i.feedUrl, i.itemId) } }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { if (BookSites.of(i.url) != null) nav.open(Route.Site(i.url)) else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, i.url.toUri())) }; app.scope.launch { app.dao.markRead(i.feedUrl, i.itemId) } }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Text(i.title, maxLines = 2, overflow = TextOverflow.Ellipsis); Hint(feeds.firstOrNull { it.url == i.feedUrl }?.title.orEmpty() + " · " + date(i.seenAt)) }
-                        TextButton({ run { importMessage(context, app.sources.importUrl(i.url)).also { app.dao.markRead(i.feedUrl, i.itemId) } } }, enabled = !busy && s.network) { Text(stringResource(R.string.download)) }
+                        if (BookSites.of(i.url)?.direct != false) TextButton({ run { importMessage(context, app.sources.importUrl(i.url)).also { app.dao.markRead(i.feedUrl, i.itemId) } } }, enabled = !busy && s.network) { Text(stringResource(R.string.download)) }
                     }
                 }
+            }
+            item { Section(stringResource(R.string.sites)) }
+            item { Hint(stringResource(R.string.sites_hint), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp)) }
+            items(BookSite.entries, key = { "site" + it.name }) { b ->
+                Column(Modifier.fillMaxWidth().clickable(enabled = s.network) { nav.open(Route.Site(b.home)) }.padding(horizontal = 20.dp, vertical = 8.dp)) { Text(b.title); Hint(b.home.toUri().host.orEmpty()) }
             }
             item { Section(stringResource(R.string.catalogs)) }
             if (feeds.isEmpty()) item { Hint(stringResource(R.string.no_catalogs), Modifier.padding(horizontal = 20.dp)) }
             items(feeds, key = { it.url }) { f ->
-                Row(Modifier.fillMaxWidth().clickable { nav.open(Route.Feed(f.url, f.title)) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(f.title); Hint((if (f.opds) "OPDS" else "RSS") + " · " + f.url, Modifier) }
+                Row(Modifier.fillMaxWidth().clickable { nav.open(if (BookSites.of(f.url) != null) Route.Site(f.url) else Route.Feed(f.url, f.title)) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text(f.title); Hint((BookSites.of(f.url)?.title ?: if (f.opds) "OPDS" else "RSS") + " · " + f.url, Modifier) }
                     if (!f.opds) TextButton({ app.scope.launch { app.dao.save(f.copy(subscribed = !f.subscribed)) } }) { Text(stringResource(if (f.subscribed) R.string.subscribed else R.string.subscribe)) }
                     IconAction(Icons.Default.Delete, R.string.delete) { app.scope.launch { app.sources.removeFeed(f.url) } }
                 }
@@ -158,7 +169,7 @@ fun SourcesScreen() {
             }
         }
     }
-    if (byLink) InputDialog(stringResource(R.string.import_link), label = "https://", confirm = stringResource(R.string.download), onDismiss = { byLink = false }) { u -> if (u.isNotBlank()) WebWorker.start(context, u.trim()) }
+    if (byLink) InputDialog(stringResource(R.string.import_link), label = "https://", confirm = stringResource(R.string.download), onDismiss = { byLink = false }) { u -> if (BookSites.of(u)?.direct == false) nav.open(Route.Site(u.trim())) else if (u.isNotBlank()) WebWorker.start(context, u.trim()) }
     if (addFeed) InputDialog(stringResource(R.string.add_catalog), label = stringResource(R.string.catalog_address), confirm = stringResource(R.string.add), onDismiss = { addFeed = false }) { u -> if (u.isNotBlank()) run { app.sources.addFeed(u); null } }
 }
 
