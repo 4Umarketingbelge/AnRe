@@ -199,7 +199,11 @@ class ScreensTest : UiTest() {
 
     @Test @Config(qualifiers = "en-w393dp-h873dp-xhdpi") fun englishInterface() {
         shelf()
-        ActivityScenario.launch(MainActivity::class.java).use { await("Books"); await("Options"); shot("15-english") }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("Books"); await("Options"); shot("15-english")
+            rule.onNodeWithText("Options").performClick()
+            seek("Developer: Andrei Pilinoha"); shot("16-developer")
+        }
     }
 
     @Test fun missingBookShowsMessage() {

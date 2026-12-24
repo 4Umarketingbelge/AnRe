@@ -568,6 +568,7 @@
     <string name="year">Year</string>
     <string name="year_hint">Choose what goes on the card.</string>
     <string name="year_review">%1$d in books</string>
+    <string name="developer">Developer: %1$s</string>
     <plurals name="books_added">
         <item quantity="one">%d book added</item>
         <item quantity="other">%d books added</item>

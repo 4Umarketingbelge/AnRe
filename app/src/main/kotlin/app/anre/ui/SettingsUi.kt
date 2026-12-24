@@ -445,7 +445,7 @@ fun SettingsScreen() {
                     runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
                 }
             }
-            item { HorizontalDivider(Modifier.padding(top = 16.dp)); ActionRow("AnRe " + BuildConfig.VERSION_NAME, stringResource(R.string.about)) { licenses = true } }
+            item { HorizontalDivider(Modifier.padding(top = 16.dp)); ActionRow("AnRe " + BuildConfig.VERSION_NAME, stringResource(R.string.developer, DEVELOPER) + "\n" + stringResource(R.string.about)) { licenses = true } }
         }
     }
     if (style) Sheet({ style = false }) {
@@ -478,9 +478,14 @@ fun SettingsScreen() {
     if (clearing) ConfirmDialog(stringResource(R.string.clear_stats), stringResource(R.string.clear_stats_hint), stringResource(R.string.delete), { clearing = false }) { app.scope.launch { app.dao.clearSessions() } }
     if (licenses) Sheet({ licenses = false }) {
         val text = remember { context.assets.list("licenses").orEmpty().joinToString("\n\n———\n\n") { n -> context.assets.open("licenses/$n").bufferedReader().readText() } }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { Text(stringResource(R.string.licenses)); Text(text, style = MaterialTheme.typography.bodySmall) }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+            Text(stringResource(R.string.developer, DEVELOPER), Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.licenses)); Text(text, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
+
+private const val DEVELOPER = "Andrei Pilinoha"
 
 // --- Словари ---
 

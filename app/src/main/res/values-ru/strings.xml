@@ -567,6 +567,7 @@
     <string name="year">Год</string>
     <string name="year_hint">Отметьте, что попадёт на карточку.</string>
     <string name="year_review">%1$d в книгах</string>
+    <string name="developer">Разработчик: %1$s</string>
     <plurals name="books_added">
         <item quantity="one">Добавлена %d книга</item>
         <item quantity="few">Добавлено %d книги</item>
