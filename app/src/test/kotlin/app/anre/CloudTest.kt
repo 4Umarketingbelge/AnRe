@@ -145,7 +145,7 @@ class CloudTest : UiTest() {
         val updater = Updater(app, http)
         // Пока проект закрыт, GitHub отвечает, что его нет.
         assertTrue(assertFailsWith<UpdateRejected> { updater.check("") }.closed)
-        fun release(build: Int) { site["https://api.github.com/repos/4Umarketingbelge/AnRune2/releases/latest"] = Reply("""{"body":"Новое","assets":[{"name":"AnRe-3.0.0-$build.apk","browser_download_url":"https://github.com/a.apk"}]}""".toByteArray(), "application/json") }
+        fun release(build: Int) { site["https://api.github.com/repos/4Umarketingbelge/AnRe/releases/latest"] = Reply("""{"body":"Новое","assets":[{"name":"AnRe-3.0.0-$build.apk","browser_download_url":"https://github.com/a.apk"}]}""".toByteArray(), "application/json") }
         release(BuildConfig.VERSION_CODE)
         assertNull(updater.check(""))
         release(BuildConfig.VERSION_CODE + 1)

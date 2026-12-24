@@ -9,7 +9,7 @@ data class AppRelease(val name: String, val build: Int, val url: String, val not
 
 /** Последний выпуск на странице проекта в GitHub. */
 object Releases {
-    const val LATEST = "https://api.github.com/repos/4Umarketingbelge/AnRune2/releases/latest"
+    const val LATEST = "https://api.github.com/repos/4Umarketingbelge/AnRe/releases/latest"
 
     @Serializable private class Release(val body: String? = null, val assets: List<Asset> = emptyList())
     @Serializable private class Asset(val name: String, @SerialName("browser_download_url") val url: String)
