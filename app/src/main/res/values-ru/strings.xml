@@ -855,4 +855,38 @@
         <item quantity="many">%d дней подряд</item>
         <item quantity="other">%d дня подряд</item>
     </plurals>
+    <string name="sites">Сайты с книгами</string>
+    <string name="sites_hint">Сайт откроется прямо здесь: ищите, входите и нажимайте «Скачать», как в браузере. Файл сразу встанет на полку.</string>
+    <string name="site_author_today">Войдите на сайт и читайте здесь: вкладка помнит, где вы остановились. Колокольчик сообщит о новых главах. «Скачать» есть у книг, где автор это разрешил; к таким AnRe дописывает главы сама.</string>
+    <string name="site_ficbook">Скачивание на Фикбуке может требовать улучшенного аккаунта. Без него нажмите колокольчик на странице работы: AnRe сообщит о новой части.</string>
+    <string name="site_fanfics_me">Файлы сайт отдаёт после входа. Колокольчик на странице фанфика следит за новыми главами.</string>
+    <string name="site_samlib">Откройте произведение и нажмите значок «Добавить на полку» сверху. Дальше AnRe обновляет его сама.</string>
+    <string name="site_ao3">На странице работы нажмите Download → HTML. Другие форматы сайт временно отключил.</string>
+    <string name="site_open">Открыть на сайте</string>
+    <string name="site_add">Добавить на полку</string>
+    <string name="site_unfollow">Не следить за новыми главами</string>
+    <string name="site_browser">Открыть в браузере</string>
+    <string name="site_news">Новых глав на сайте: %1$d</string>
+    <string name="site_followed">AnRe сообщит о новых главах</string>
+    <string name="site_unfollowed">Больше не слежу</string>
+    <string name="site_no_file">Сайт не отдал файл. Проверьте, вошли ли вы на сайт и разрешено ли скачивание этой книги.</string>
+    <string name="site_no_follow">Сайт не показывает оглавление приложениям, следить за этой книгой не получится.</string>
+    <string name="site_only">Этот сайт отдаёт книги только на своей странице. Откройте его в разделе «Сайты с книгами».</string>
+    <string name="site_forbids">Правила этого сайта запрещают приложениям скачивать тексты.</string>
+    <string name="sites_forget">Выйти со всех сайтов</string>
+    <string name="sites_forget_hint">Стирает входы и данные сайтов, открытых в AnRe. Книги на полке останутся.</string>
+    <string name="sites_forgotten">Входы на сайты стёрты</string>
+    <string name="site_manual">Проверка в фоне выключена</string>
+    <string name="site_library">Моя библиотека</string>
+    <string name="site_library_sign_in">Войдите на сайт и нажмите ещё раз: так AnRe найдёт вашу библиотеку</string>
+    <string name="site_library_empty">На этой странице нет книг</string>
+    <string name="site_follow_library">Следить за всеми книгами на странице</string>
+    <string name="site_follow_all_hint">AnRe будет смотреть оглавление каждой книги, открытое всем, и сообщит о новых главах.</string>
+    <string name="site_follow_done">Слежу за книгами: %1$d из %2$d</string>
+    <string name="watch">Следить</string>
+    <plurals name="site_follow_all"><item quantity="one">Следить за %d книгой?</item><item quantity="few">Следить за %d книгами?</item><item quantity="many">Следить за %d книгами?</item><item quantity="other">Следить за %d книги?</item></plurals>
+    <string name="tab_author_today">Подписки</string>
+    <string name="author_today_tab">Вкладка Author.Today</string>
+    <string name="author_today_tab_hint">«Подписки» внизу экрана: ваш аккаунт на сайте и чтение прямо там. На полку книги сами не попадают.</string>
+    <string name="site_network_off">Здесь откроется Author.Today: войдите в свой аккаунт и читайте подписки. Для этого AnRe нужен доступ в сеть. Спрятать вкладку: Опции → Сеть.</string>
 </resources>

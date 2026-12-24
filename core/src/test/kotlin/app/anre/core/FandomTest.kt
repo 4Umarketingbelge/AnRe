@@ -60,7 +60,7 @@ class FandomTest {
     }
 
     @Test fun turnsWorkPageIntoFile() {
-        assertEquals("https://archiveofourown.org/downloads/77/work.epub", FicLinks.direct("https://archiveofourown.org/works/77/chapters/99?view_adult=true"))
+        assertEquals("https://archiveofourown.org/downloads/77/work.html", FicLinks.direct("https://archiveofourown.org/works/77/chapters/99?view_adult=true"))
         assertEquals("https://example.com/?u=https://archiveofourown.org/works/77", FicLinks.direct("https://example.com/?u=https://archiveofourown.org/works/77"))
     }
 

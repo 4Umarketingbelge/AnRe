@@ -1,5 +1,15 @@
 package app.anre
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import app.anre.ui.SiteScreen
+import app.anre.core.BookSite
+import app.anre.core.BookSites
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import app.anre.ui.AuthorTodayScreen
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
@@ -114,6 +124,7 @@ sealed interface Route {
     @Serializable data class Read(val id: String, val chapter: Int = -1, val block: Int = 0, val offset: Int = 0) : Route
     @Serializable data class Series(val name: String) : Route
     @Serializable data class Feed(val url: String, val title: String) : Route
+    @Serializable data class Site(val url: String) : Route
     @Serializable data class Diff(val id: String) : Route
     @Serializable data class FindVolume(val series: String, val volume: Int) : Route
     @Serializable data object Audio : Route
@@ -265,9 +276,14 @@ private fun LockScreen(onUnlock: () -> Unit) {
     }
 }
 
+private class TabItem(val index: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: Int)
+
+/** Номер вкладки записан в сохранённых переходах, поэтому он не меняется, даже если вкладку спрятали. */
+const val AUTHOR_TODAY_TAB = 5
 private val TABS = listOf(
-    Icons.Default.Home to R.string.tab_home, Icons.AutoMirrored.Filled.FormatListBulleted to R.string.tab_library,
-    Icons.Default.Search to R.string.tab_sources, Icons.Default.CalendarToday to R.string.tab_stats, Icons.Default.Settings to R.string.tab_settings,
+    TabItem(0, Icons.Default.Home, R.string.tab_home), TabItem(1, Icons.AutoMirrored.Filled.FormatListBulleted, R.string.tab_library),
+    TabItem(AUTHOR_TODAY_TAB, Icons.AutoMirrored.Filled.MenuBook, R.string.tab_author_today),
+    TabItem(2, Icons.Default.Search, R.string.tab_sources), TabItem(3, Icons.Default.CalendarToday, R.string.tab_stats), TabItem(4, Icons.Default.Settings, R.string.tab_settings),
 )
 
 @Composable
@@ -307,11 +323,12 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
             holder.SaveableStateProvider(top.toString()) {
                 when (top) {
                     is Route.Tab -> when (top.index) {
-                        0 -> HomeScreen(); 1 -> LibraryScreen(); 2 -> SourcesScreen(); 3 -> StatsScreen(); else -> SettingsScreen()
+                        0 -> HomeScreen(); 1 -> LibraryScreen(); 2 -> SourcesScreen(); 3 -> StatsScreen(); AUTHOR_TODAY_TAB -> AuthorTodayScreen(); else -> SettingsScreen()
                     }
                     is Route.Card -> BookScreen(top.id)
                     is Route.Series -> SeriesScreen(top.name)
                     is Route.Feed -> FeedScreen(top.url, top.title)
+                    is Route.Site -> SiteScreen(top.url)
                     is Route.Diff -> DiffScreen(top.id)
                     is Route.FindVolume -> FindVolumeScreen(top.series, top.volume)
                     Route.Audio -> AudiobooksScreen()
@@ -332,9 +349,18 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
             }
         }
         val tab = (nav.stack.first() as? Route.Tab)?.index ?: 0
+        val tabs = TABS.filter { it.index != AUTHOR_TODAY_TAB || settings.authorTodayTab }
+        val news by app.dao.newItems().collectAsState(emptyList())
+        val waiting = news.count { BookSites.of(it.url) == BookSite.AUTHOR_TODAY }
+        // Значок на вкладке виден глазами, но сам себя не называет: число глав произносит TalkBack.
+        val spoken = if (waiting > 0) pluralStringResource(R.plurals.new_chapters, waiting, waiting) else ""
+        fun told(t: TabItem) = if (t.index == AUTHOR_TODAY_TAB && waiting > 0) Modifier.semantics { stateDescription = spoken } else Modifier
+        val icon = @Composable { t: TabItem ->
+            if (t.index == AUTHOR_TODAY_TAB && waiting > 0) BadgedBox({ Badge { Text(waiting.toString()) } }) { Icon(t.icon, null) } else Icon(t.icon, null)
+        }
         if (LocalConfiguration.current.screenWidthDp >= 700) Row(Modifier.fillMaxSize()) {
             NavigationRail {
-                TABS.forEachIndexed { i, (icon, label) -> NavigationRailItem(tab == i, { nav.tab(i) }, { Icon(icon, null) }, label = { Text(stringResource(label)) }) }
+                tabs.forEach { t -> NavigationRailItem(tab == t.index, { nav.tab(t.index) }, { icon(t) }, told(t), label = { Text(stringResource(t.label)) }) }
             }
             Box(Modifier.weight(1f), Alignment.TopCenter) { Column(Modifier.widthIn(max = 900.dp)) { Box(Modifier.weight(1f)) { content() }; if (top !is Route.Listen) ListeningBar() } }
         } else Column(Modifier.fillMaxSize()) {
@@ -344,8 +370,8 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
                 MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant,
             )
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                TABS.forEachIndexed { i, (icon, label) ->
-                    NavigationBarItem(tab == i, { nav.tab(i) }, { Icon(icon, null) }, label = { Text(stringResource(label), maxLines = 1, softWrap = false, fontSize = 11.sp, letterSpacing = 0.sp) }, colors = colors)
+                tabs.forEach { t ->
+                    NavigationBarItem(tab == t.index, { nav.tab(t.index) }, { icon(t) }, told(t), label = { Text(stringResource(t.label), maxLines = 1, softWrap = false, fontSize = 11.sp, letterSpacing = 0.sp) }, colors = colors)
                 }
             }
         }
@@ -368,8 +394,9 @@ private suspend fun openIntent(context: Context, i: Intent, nav: Nav, snackbar: 
                 stream != null -> app.library.import(stream)
                 url != null && UrlPolicy.normalize(url) != null -> {
                     if (!app.settings.data.first().network) { nav.tab(2); app.scope.launch { snackbar.showSnackbar(context.getString(R.string.network_off_hint)) }; return }
-                    WebWorker.start(context, url)
                     nav.tab(1)
+                    // На этих сайтах файл берут на самой странице: открываем её вместо скачивания по главам.
+                    if (BookSites.of(url)?.direct == false) nav.open(Route.Site(url)) else WebWorker.start(context, url)
                     return
                 }
                 else -> null

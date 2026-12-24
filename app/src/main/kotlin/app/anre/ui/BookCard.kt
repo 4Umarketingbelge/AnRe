@@ -1,5 +1,6 @@
 package app.anre.ui
 
+import app.anre.core.BookSites
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -117,6 +118,7 @@ fun BookScreen(id: String) {
         UpdateResult.Same -> say(context.getString(R.string.no_changes))
         is UpdateResult.Appended -> say(context.resources.getQuantityString(R.plurals.new_chapters, r.count, r.count))
         is UpdateResult.NeedsReview -> nav.open(Route.Diff(id))
+        is UpdateResult.OnSite -> say(context.getString(R.string.site_news, r.count))
     }
     fun check(block: suspend () -> UpdateResult) {
         if (busy) return
@@ -202,6 +204,7 @@ fun BookScreen(id: String) {
                 if (b.sourceUrl.isBlank()) Hint(stringResource(R.string.no_source), Modifier.padding(horizontal = 20.dp))
                 else {
                     Hint(b.sourceUrl, Modifier.padding(horizontal = 20.dp))
+                    if (BookSites.of(b.sourceUrl) != null) TextButton({ app.scope.launch { app.sources.seenOnSite(b) }; nav.open(Route.Site(b.sourceUrl)) }, Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.site_open)) }
                     SwitchRow(stringResource(R.string.watch_updates), b.subscribed, b.checkedAt?.let { stringResource(R.string.checked_on, date(it)) }) { on -> app.scope.launch { app.library.edit(id) { it.copy(subscribed = on) } } }
                     OutlinedButton({ check { app.sources.checkBook(b) } }, Modifier.padding(horizontal = 20.dp), enabled = !busy) { Text(stringResource(if (busy) R.string.checking else R.string.check_now)) }
                 }

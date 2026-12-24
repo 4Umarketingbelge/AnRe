@@ -9,7 +9,11 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class TestApp : AnreApp() { override val withGifts = false }
+class TestApp : AnreApp() {
+    override val withGifts = false
+    var net: ((String) -> java.net.HttpURLConnection)? = null
+    override fun connect(url: String) = net?.invoke(url) ?: super.connect(url)
+}
 
 /** Книги, вложенные в приложение. */
 class GiftsTest : UiTest() {

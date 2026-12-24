@@ -63,6 +63,7 @@ class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 val text = when (r) {
                     is UpdateResult.Appended -> context.resources.getQuantityString(R.plurals.new_chapters, r.count, r.count)
                     is UpdateResult.NeedsReview -> context.getString(R.string.text_changed)
+                    is UpdateResult.OnSite -> context.getString(R.string.site_news, r.count)
                     UpdateResult.Same -> continue
                 }
                 post(book.id, book.title, text, MainActivity.bookIntent(context, book.id))

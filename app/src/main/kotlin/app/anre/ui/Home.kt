@@ -391,11 +391,12 @@ fun UpdateRow(b: Book) {
         Cover(b, Modifier.width(44.dp))
         Column(Modifier.weight(1f)) {
             Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Hint(if (b.pending) stringResource(R.string.text_changed) else pluralStringResource(R.plurals.new_chapters, b.newChapters, b.newChapters))
+            val onSite = b.firstNewChapter == null
+            Hint(if (b.pending) stringResource(R.string.text_changed) else if (onSite) stringResource(R.string.site_news, b.newChapters) else pluralStringResource(R.plurals.new_chapters, b.newChapters, b.newChapters))
         }
         if (b.pending) TextButton({ nav.open(Route.Diff(b.id)) }) { Text(stringResource(R.string.compare)) }
         else b.firstNewChapter?.let { c ->
             TextButton({ app.scope.launch { app.dao.clearNew(b.id) }; nav.read(b.id, Anchor(c)) }) { Text(stringResource(R.string.read)) }
-        }
+        } ?: TextButton({ app.scope.launch { app.sources.seenOnSite(b) }; nav.open(Route.Site(b.sourceUrl)) }) { Text(stringResource(R.string.site_open)) }
     }
 }
