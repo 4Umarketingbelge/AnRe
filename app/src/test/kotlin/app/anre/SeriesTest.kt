@@ -27,6 +27,27 @@ import kotlin.test.assertTrue
 import android.os.Looper
 import java.time.Duration
 import org.robolectric.Shadows.shadowOf
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import app.anre.data.PageTheme
+import app.anre.data.Typography
+import app.anre.reader.ScrollView
+import app.anre.reader.Typesetter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 /** Цикл одной книгой, «В прошлом томе» и карта книги. */
 class SeriesTest : UiTest() {
@@ -76,6 +97,57 @@ class SeriesTest : UiTest() {
         assertEquals(listOf(a.id, b.id, c.id), m.volumes.map { it.book.id })
         assertEquals(3 + current(b).chapter, m.position.chapter)
         assertEquals(12, m.index.chapters.size)
+    }
+
+    /** Короткие главы подгружаются и выгружаются на ходу по несколько за раз: место при этом не прыгает. */
+    @Test fun shortChaptersScrollWithoutJumps() {
+        val b = importBook(fb2("Короткие главы", chapters = 60, paragraphs = 9) { c, p, s -> if (p <= 1 + c * 5 % 9) s.take(40) else null }, "short.fb2")
+        settings { it.copy(mode = ReadMode.SCROLL, turn = TurnStyle.NONE) }
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
+            await("Глава 1")
+            fun go(x: Float, done: (Int) -> Boolean, fits: (Int, Int) -> Boolean) {
+                var before = current(b).chapter
+                var n = 0
+                while (!done(before)) {
+                    assertTrue(n++ < 60, "застряли на главе $before")
+                    tap(x, 0.85f); pass(700)
+                    val now = current(b).chapter
+                    assertTrue(fits(before, now), "место прыгнуло с главы $before на $now")
+                    before = now
+                }
+            }
+            go(0.9f, { it >= 56 }) { was, now -> now in was..was + 9 }
+            go(0.1f, { it == 0 }) { was, now -> now in was - 9..was }
+        }
+    }
+
+    /** Главы подгружаются дважды, пока экран ещё не перерисован: список на экране старый, а номера строк уже новые. */
+    @Test fun loadingAheadOfTheScreenKeepsThePlace() {
+        val b = importBook(fb2("Короткие главы", chapters = 40, paragraphs = 9), "short.fb2")
+        val model = runBlocking { app.savePosition(b, 10, 0, 0, null); assertNotNull(ReaderModel.open(app, b.id)) }
+        val density = Density(2f)
+        val set = Typesetter(TextMeasurer(createFontFamilyResolver(app), density, LayoutDirection.Ltr, 0), density, app.files.fonts, Typography(), PageTheme.BUILT_IN[0], "ru", 700, 1400) { null }
+        val view = ScrollView(model, CoroutineScope(Dispatchers.Unconfined))
+        ActivityScenario.launch(ComponentActivity::class.java).use { activity ->
+            activity.onActivity { a ->
+                a.setContent {
+                    LaunchedEffect(Unit) { view.layout(set) }
+                    LazyColumn(Modifier.fillMaxSize(), view.list) { items(view.blocks, key = { it.key }) { Box(Modifier.fillMaxWidth().height(60.dp)) } }
+                }
+            }
+            eventually("страница готова") { rule.waitForIdle(); !view.settling && view.list.layoutInfo.visibleItemsInfo.isNotEmpty() }
+            for (toEnd in listOf(true, false)) repeat(15) {
+                rule.runOnIdle { view.list.requestScrollToItem(if (toEnd) view.blocks.size - 13 else 2) }
+                rule.waitForIdle()
+                rule.runOnIdle {
+                    val place = view.blocks[view.list.firstVisibleItemIndex].key
+                    runBlocking { repeat(3) { view.extend() } }
+                    assertEquals(place, view.blocks[view.list.firstVisibleItemIndex].key, "место на экране не меняется")
+                }
+                rule.waitForIdle()
+            }
+            assertTrue(view.chapters.first().index < 10, "главы сверху подгрузились обратно")
+        }
     }
 
     /** Заметка во втором томе принадлежит второму тому и на экране стоит на своём месте. */

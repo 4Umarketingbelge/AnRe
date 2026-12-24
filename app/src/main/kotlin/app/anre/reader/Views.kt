@@ -380,7 +380,8 @@ class ScrollView(private val model: ReaderModel, private val scope: CoroutineSco
             if (settling || chapters.lastOrNull()?.index != tail) return
             chapters += c
             // Далёкие главы выгружаем только сверху от экрана и сразу поправляем номер строки.
-            val drop = chapters.first().takeIf { chapters.size > 4 && first > it.blocks.size + 5 }
+            // Экран мог ещё не перерисоваться после прошлой правки, поэтому место берём у самого списка, а не с экрана.
+            val drop = chapters.first().takeIf { chapters.size > 4 && list.firstVisibleItemIndex > it.blocks.size + 5 }
             if (drop != null) {
                 val at = list.firstVisibleItemIndex - drop.blocks.size
                 val px = list.firstVisibleItemScrollOffset
@@ -394,7 +395,8 @@ class ScrollView(private val model: ReaderModel, private val scope: CoroutineSco
             val at = list.firstVisibleItemIndex + c.blocks.size
             val px = list.firstVisibleItemScrollOffset
             chapters.add(0, c)
-            if (chapters.size > 4) chapters.removeAt(chapters.lastIndex)
+            // Короткие главы помещаются на экран по нескольку: ту, что ещё видна, не выгружаем.
+            if (chapters.size > 4 && at + info.size + 5 < chapters.sumOf { it.blocks.size } - chapters.last().blocks.size) chapters.removeAt(chapters.lastIndex)
             rebuild()
             list.requestScrollToItem(at, px)
         }
