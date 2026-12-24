@@ -22,6 +22,7 @@ import app.anre.reader.savePosition
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -45,6 +46,8 @@ abstract class UiTest {
     @Before fun forgetFolders() {
         FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
     }
+
+    @After fun finish() = app.finish()
 
     protected fun settings(change: (AppSettings) -> AppSettings) = runBlocking<Unit> { app.settings.updateData { change(it) } }
     protected fun current(b: Book) = runBlocking { app.dao.book(b.id)!! }

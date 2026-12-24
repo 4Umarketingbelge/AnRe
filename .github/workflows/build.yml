@@ -25,6 +25,9 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug --continue -Pscreenshots
+      # Gradle печатает в журнал не всё: первопричина бывает в приложенном исключении.
+      - if: failure()
+        run: grep -hE -A25 "Suppressed:|Caused by:" */build/test-results/*/*.xml | head -400 || true
       - if: always()
         uses: actions/upload-artifact@v4
         with:

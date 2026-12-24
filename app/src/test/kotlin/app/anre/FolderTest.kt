@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -92,6 +93,8 @@ class FolderProvider : ContentProvider() {
 @RunWith(RobolectricTestRunner::class)
 class FolderTest {
     private val app = testApp
+
+    @After fun finish() = app.finish()
     private val dao = app.dao
     private val root = File(app.cacheDir, "sd").apply { mkdirs() }
 

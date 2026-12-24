@@ -1,5 +1,9 @@
 package app.anre
 
+import android.os.Looper
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
+import org.robolectric.Shadows.shadowOf
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import app.anre.data.Book
@@ -8,6 +12,18 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 
 internal val testApp: AnreApp get() = ApplicationProvider.getApplicationContext<Application>() as AnreApp
+
+/**
+ * Конец проверки — это конец процесса: фоновая работа не должна пережить его и упасть уже посреди следующей.
+ * Заодно видно сбои, которые приложение пережило молча, только записав отчёт.
+ */
+internal fun AnreApp.finish() {
+    scope.cancel()
+    val until = System.currentTimeMillis() + 5_000
+    while (scope.coroutineContext.job.children.any() && System.currentTimeMillis() < until) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(2) }
+    val report = CrashLog.file(this)
+    if (report.exists()) throw AssertionError("Приложение записало отчёт о сбое:\n" + report.readText())
+}
 
 private val SENTENCES = listOf(
     "Снег шёл весь вечер, и дорога к маяку пропала из виду.",

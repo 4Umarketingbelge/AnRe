@@ -294,7 +294,7 @@ fun DiffScreen(id: String) {
     LaunchedEffect(chapter) {
         val c = chapter ?: return@LaunchedEffect
         val to = diff?.mapping?.get(c) ?: return@LaunchedEffect
-        lines = withContext(Dispatchers.Default) { BookUpdater.diff(app.files.chapter(app.files.content(id), c), app.files.chapter(app.files.pending(id), to)) }
+        lines = try { withContext(Dispatchers.IO) { BookUpdater.diff(app.files.chapter(app.files.content(id), c), app.files.chapter(app.files.pending(id), to)) } } catch (e: java.io.IOException) { emptyList() }
     }
     Screen(stringResource(R.string.new_edition), nav::back) { m ->
         val d = diff ?: return@Screen

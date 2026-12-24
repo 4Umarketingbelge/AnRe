@@ -17,6 +17,7 @@ import app.anre.data.UpdateResult
 import app.anre.reader.savePosition
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,6 +36,8 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 class LibraryTest {
     private val app = testApp
+
+    @After fun finish() = app.finish()
     private val dao = app.dao
 
     private fun note(book: String, chapter: Int, block: Int, quote: String, comment: String = "") =

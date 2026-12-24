@@ -23,6 +23,7 @@ import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.ServiceCompat
+import app.anre.CrashLog
 import app.anre.MainActivity
 import app.anre.R
 import app.anre.app
@@ -41,6 +42,7 @@ import app.anre.data.RuleKind
 import app.anre.data.Session
 import app.anre.reader.appliesTo
 import app.anre.reader.savePosition
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +54,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
@@ -62,7 +65,12 @@ data class Speech(
 )
 
 class TtsService : Service() {
-    private val scope: CoroutineScope = MainScope()
+    private val scope: CoroutineScope = MainScope() + CoroutineExceptionHandler { _, e ->
+        // Повреждённая глава останавливает чтение вслух, а не всё приложение.
+        CrashLog.write(this, e)
+        errors.value = getString(R.string.action_failed)
+        stopSelf()
+    }
     private var tts: TextToSpeech? = null
     private var ready = false
     private lateinit var session: MediaSession

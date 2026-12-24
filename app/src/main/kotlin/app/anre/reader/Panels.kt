@@ -288,7 +288,7 @@ private fun CleanPanel(model: ReaderModel, onClose: () -> Unit) {
         value = null
         value = withContext(Dispatchers.IO) {
             model.index.chapters.indices.asSequence().flatMap { i ->
-                val c = model.app.files.chapter(model.content, i)
+                val c = runCatching { model.app.files.chapter(model.content, i) }.getOrNull() ?: return@flatMap emptyList()
                 Cleaner.hidden(c, rules).map { (b, r) -> r to c.blocks[b].text }
             }.toList()
         }
@@ -323,12 +323,12 @@ private fun AuthorPanel(model: ReaderModel, notes: List<Note>, onClose: () -> Un
     val data by produceState<Triple<TextVolume, TextVolume, List<Repeat>>?>(null) {
         value = withContext(Dispatchers.IO) {
             var all = TextVolume(0, 0, 0)
-            model.index.chapters.indices.forEach { all += AuthorTools.volume(model.app.files.chapter(model.content, it)) }
-            val here = model.app.files.chapter(model.content, c)
+            model.index.chapters.indices.forEach { i -> runCatching { model.app.files.chapter(model.content, i) }.onSuccess { all += AuthorTools.volume(it) } }
+            val here = try { model.raw(c) } catch (e: java.io.IOException) { return@withContext null }
             Triple(AuthorTools.volume(here), all, AuthorTools.repeats(here))
         }
     }
-    val texts by produceState<List<String>>(emptyList()) { value = model.raw(c).blocks.map { it.text } }
+    val texts by produceState<List<String>>(emptyList()) { value = try { model.raw(c).blocks.map { it.text } } catch (e: java.io.IOException) { emptyList() } }
     LazyColumn(Modifier.fillMaxHeight(0.9f)) {
         val d = data ?: return@LazyColumn
         item {
