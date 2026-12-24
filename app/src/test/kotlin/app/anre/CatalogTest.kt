@@ -154,7 +154,8 @@ class CatalogTest : UiTest() {
             rule.onNodeWithContentDescription("Закрепить в каталогах").performClick()
             eventually("каталог закреплён") { feeds() == listOf("Библиотека", "Викитека") }
             it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
-            await("Бесплатные библиотеки")
+            // Закреплённые каталоги читаются из базы и сдвигают список: нажимаем, когда он встал на место.
+            await("OPDS · "); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle()
             seek("Библиотека"); tap("Библиотека")
             await("Новинки"); tap("Новинки"); await("Книга 1")
             awaitButton("Закрепить в каталогах")
