@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # Секреты описаны в README. Без них сборка проходит, но APK получается отладочным.
+      # Секреты описаны в docs/DEVELOPMENT.md. Без них сборка проходит, но APK получается отладочным.
       KEYSTORE_BASE64: ${{ secrets.ANRE_KEYSTORE_BASE64 }}
       ANRE_KEYSTORE_PASSWORD: ${{ secrets.ANRE_KEYSTORE_PASSWORD }}
     steps:
