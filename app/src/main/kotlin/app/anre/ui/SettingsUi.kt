@@ -268,7 +268,7 @@ fun TtsSettings() {
         Voice(R.string.tts_male, s.ttsMale, R.string.voice_auto) { a, v -> a.copy(ttsMale = v) }
         Voice(R.string.tts_female, s.ttsFemale, R.string.voice_auto) { a, v -> a.copy(ttsFemale = v) }
     }
-    Hint(stringResource(R.string.tts_hint), Modifier.padding(horizontal = 20.dp))
+    Hint(stringResource(R.string.tts_hint), Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp))
     SliderRow(stringResource(R.string.speed), s.ttsRate, 0.5f..3f, "%.2f".format(s.ttsRate)) { v -> app.update { it.copy(ttsRate = v) } }
     SliderRow(stringResource(R.string.pitch), s.ttsPitch, 0.5f..2f, "%.2f".format(s.ttsPitch)) { v -> app.update { it.copy(ttsPitch = v) } }
     SliderRow(stringResource(R.string.pause_between), s.ttsPause.toFloat(), 0f..2000f, "%.1f".format(s.ttsPause / 1000f)) { v -> app.update { it.copy(ttsPause = v.toInt()) } }

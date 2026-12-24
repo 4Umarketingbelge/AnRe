@@ -60,7 +60,8 @@ class BulkTest {
         assertEquals(BookFormat.CBZ, peek(zip("1.jpg" to ByteArray(9)), "k.cbz").single().format)
         assertEquals(emptyList(), peek(zip("setup.exe" to ByteArray(9)), "x.zip"))
         assertEquals(BookError.EMPTY, assertFailsWith<BookException> { peek(temp(ByteArray(0)), "a.fb2") }.error)
-        assertEquals(BookError.UNSUPPORTED, assertFailsWith<BookException> { peek(temp(ByteArray(60) + "BOOKMOBI".toByteArray()), "a.mobi") }.error)
+        assertEquals(BookError.DAMAGED, assertFailsWith<BookException> { peek(temp(ByteArray(60) + "BOOKMOBI".toByteArray()), "a.mobi") }.error)
+        assertEquals(BookError.UNSUPPORTED, assertFailsWith<BookException> { peek(temp(byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte()) + ByteArray(600)), "a.doc") }.error)
         val drm = zip("META-INF/container.xml" to "<container/>".toByteArray(), "META-INF/rights.xml" to ByteArray(2))
         assertEquals(BookError.DRM, assertFailsWith<BookException> { peek(drm, "a.epub") }.error)
     }

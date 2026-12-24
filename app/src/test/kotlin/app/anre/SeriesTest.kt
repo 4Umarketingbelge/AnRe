@@ -58,7 +58,7 @@ class SeriesTest : UiTest() {
                 tap(0.9f, 0.85f)
                 pass(700)
             }
-            assertEquals(BookStatus.READING, current(b).status)
+            eventually("второй том отмечен как начатый") { current(b).status == BookStatus.READING }
             assertTrue(current(b).chapter in 0..1, "позиция хранится по главам самого тома")
             assertEquals(2, current(a).chapter)
             assertEquals(BookStatus.NEW, current(c).status)
