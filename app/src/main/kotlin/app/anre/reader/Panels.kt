@@ -137,6 +137,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.Color
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,19 +146,20 @@ fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme, who: String?, onClose: () -> Unit, onPanel: (Panel) -> Unit) {
+fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme, who: String?, previous: Book?, onClose: () -> Unit, onPanel: (Panel) -> Unit) {
     val app = LocalContext.current.app
     val s = LocalSettings.current
     when (panel) {
         Panel.NONE -> {}
         Panel.RECAP -> Sheet(onClose) { RecapPanel(model, notes, onClose) }
+        Panel.BEFORE -> if (previous != null) Sheet(onClose) { BeforePanel(previous, onClose) }
         Panel.CAST -> Sheet(onClose) { CastPanel(model, who, onClose) }
         Panel.CONTENTS -> Sheet(onClose) { Contents(model, notes, onClose) }
         Panel.STYLE -> StylePanel(model, theme, onClose, onPanel)
         Panel.SEARCH -> Sheet(onClose) { SearchPanel(model, onClose) }
         Panel.SPEECH -> Sheet(onClose) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-                Button({ TtsService.play(app, model.book.id, model.position); onClose() }, Modifier.padding(20.dp)) { Text(stringResource(R.string.read_from_here)) }
+                Button({ model.speak(model.position); onClose() }, Modifier.padding(20.dp)) { Text(stringResource(R.string.read_from_here)) }
                 TtsSettings()
             }
         }
@@ -175,14 +177,16 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
 @Composable
 private fun Contents(model: ReaderModel, notes: List<Note>, onClose: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
-    TabRow(tab) {
+    TabRow(tab, containerColor = Color.Transparent) {
         Tab(tab == 0, { tab = 0 }, text = { Text(stringResource(R.string.contents)) })
         Tab(tab == 1, { tab = 1 }, text = { Text(stringResource(R.string.notes)) })
+        Tab(tab == 2, { tab = 2 }, text = { Text(stringResource(R.string.map)) })
     }
     if (tab == 0) {
         val here = model.position.chapter
         LazyColumn(Modifier.fillMaxHeight(0.85f), rememberLazyListState((here - 3).coerceAtLeast(0))) {
             itemsIndexed(model.index.chapters) { i, c ->
+                if (model.joined) model.volumes.firstOrNull { it.first == i }?.let { VolumeTitle(it, Modifier.padding(horizontal = 20.dp)) }
                 Row(
                     Modifier.fillMaxWidth().clickable { model.go(Anchor(i)); onClose() }.padding(start = (20 + 16 * c.level.coerceAtMost(4)).dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -191,18 +195,19 @@ private fun Contents(model: ReaderModel, notes: List<Note>, onClose: () -> Unit)
                         c.title.ifBlank { stringResource(R.string.chapter_n, i + 1) }, Modifier.weight(1f),
                         fontWeight = if (i == here) FontWeight.Bold else null, color = if (i == here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
-                    if (model.book.firstNewChapter?.let { i >= it } == true) Text("●", color = MaterialTheme.colorScheme.secondary)
+                    if (model.volume(i).let { v -> v.book.firstNewChapter?.let { i - v.first >= it } } == true) Text("●", color = MaterialTheme.colorScheme.secondary)
                 }
             }
         }
-    } else NotesList(notes, Modifier.fillMaxHeight(0.85f), book = { null }, export = { notes.map { n -> model.book to n } }) { n ->
+    } else if (tab == 2) MapPanel(model, notes, Modifier.fillMaxHeight(0.85f), onClose)
+    else NotesList(notes, Modifier.fillMaxHeight(0.85f), book = { null }, export = { notes.mapNotNull { n -> model.volumeOf(n.bookId)?.let { it.book to model.stored(n) } } }, stored = model::stored) { n ->
         if (!n.detached) { model.go(Anchor(n.chapter, n.block, n.start)); onClose() }
     }
 }
 
 /** Список заметок: общий для книги и для всей библиотеки. */
 @Composable
-fun NotesList(notes: List<Note>, modifier: Modifier = Modifier, book: (Note) -> Book?, export: () -> List<Pair<Book, Note>>, onOpen: (Note) -> Unit) {
+fun NotesList(notes: List<Note>, modifier: Modifier = Modifier, book: (Note) -> Book?, export: () -> List<Pair<Book, Note>>, stored: (Note) -> Note = { it }, onOpen: (Note) -> Unit) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf<NoteKind?>(null) }
@@ -233,7 +238,7 @@ fun NotesList(notes: List<Note>, modifier: Modifier = Modifier, book: (Note) -> 
             }
         }
     }
-    editing?.let { NoteDialog(it) { editing = null } }
+    editing?.let { NoteDialog(it, stored) { editing = null } }
 }
 
 fun kindLabel(k: NoteKind?) = when (k) {
@@ -288,7 +293,7 @@ private fun CleanPanel(model: ReaderModel, onClose: () -> Unit) {
         value = null
         value = withContext(Dispatchers.IO) {
             model.index.chapters.indices.asSequence().flatMap { i ->
-                val c = runCatching { model.app.files.chapter(model.content, i) }.getOrNull() ?: return@flatMap emptyList()
+                val c = runCatching { model.read(i) }.getOrNull() ?: return@flatMap emptyList()
                 Cleaner.hidden(c, rules).map { (b, r) -> r to c.blocks[b].text }
             }.toList()
         }
@@ -323,7 +328,7 @@ private fun AuthorPanel(model: ReaderModel, notes: List<Note>, onClose: () -> Un
     val data by produceState<Triple<TextVolume, TextVolume, List<Repeat>>?>(null) {
         value = withContext(Dispatchers.IO) {
             var all = TextVolume(0, 0, 0)
-            model.index.chapters.indices.forEach { i -> runCatching { model.app.files.chapter(model.content, i) }.onSuccess { all += AuthorTools.volume(it) } }
+            model.index.chapters.indices.forEach { i -> runCatching { model.read(i) }.onSuccess { all += AuthorTools.volume(it) } }
             val here = try { model.raw(c) } catch (e: java.io.IOException) { return@withContext null }
             Triple(AuthorTools.volume(here), all, AuthorTools.repeats(here))
         }
@@ -337,7 +342,7 @@ private fun AuthorPanel(model: ReaderModel, notes: List<Note>, onClose: () -> Un
             val remarks = notes.filter { it.kind == NoteKind.ERROR }
             Section(stringResource(R.string.remarks) + ": ${remarks.size}")
             Hint(stringResource(R.string.remarks_hint), Modifier.padding(horizontal = 20.dp))
-            OutlinedButton({ exportNotes(context, remarks.map { model.book to it }) }, Modifier.padding(20.dp), enabled = remarks.isNotEmpty()) { Text(stringResource(R.string.export_remarks)) }
+            OutlinedButton({ exportNotes(context, remarks.mapNotNull { n -> model.volumeOf(n.bookId)?.let { it.book to model.stored(n) } }) }, Modifier.padding(20.dp), enabled = remarks.isNotEmpty()) { Text(stringResource(R.string.export_remarks)) }
             Section(stringResource(R.string.repeats) + ": ${d.third.size}")
         }
         items(d.third) { r ->
@@ -374,7 +379,7 @@ fun SelectionBar(
     val app = context.app
     var rule by remember { mutableStateOf<Rule?>(null) }
     fun note(kind: NoteKind, color: Int) = Note(
-        ReaderModel.newId(), model.book.id, kind, color, sel.block.chapter, sel.block.index, sel.rawStart, sel.rawEnd,
+        ReaderModel.newId(), model.volume(sel.block.chapter).book.id, kind, color, sel.block.chapter, sel.block.index, sel.rawStart, sel.rawEnd,
         sel.block.raw.text.substring(sel.rawStart, sel.rawEnd.coerceIn(sel.rawStart, sel.block.raw.text.length)), createdAt = System.currentTimeMillis(),
     )
     Surface(modifier.fillMaxWidth(), shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -383,7 +388,7 @@ fun SelectionBar(
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 val label = stringResource(R.string.highlight)
                 MARK_COLORS.forEachIndexed { i, c ->
-                    Box(Modifier.size(48.dp).clip(CircleShape).clickable { app.scope.launch { app.dao.save(note(NoteKind.HIGHLIGHT, i)) }; onClose() }.semantics { contentDescription = "$label ${i + 1}" }, Alignment.Center) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable { app.scope.launch { app.dao.save(model.stored(note(NoteKind.HIGHLIGHT, i))) }; onClose() }.semantics { contentDescription = "$label ${i + 1}" }, Alignment.Center) {
                         Box(Modifier.size(26.dp).background(c, CircleShape))
                     }
                 }
@@ -397,8 +402,8 @@ fun SelectionBar(
                 IconAction(Icons.Default.ContentCopy, R.string.copy) {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("AnRe", sel.text)); onClose()
                 }
-                IconAction(Icons.Default.Share, R.string.share) { shareText(context, "«${sel.text}»\n${credit(model.book)}"); onClose() }
-                IconAction(Icons.Default.FormatQuote, R.string.quote_card) { shareQuoteCard(context, model.book, sel.text); onClose() }
+                IconAction(Icons.Default.Share, R.string.share) { shareText(context, "«${sel.text}»\n${credit(model.volume(sel.block.chapter).book)}"); onClose() }
+                IconAction(Icons.Default.FormatQuote, R.string.quote_card) { shareQuoteCard(context, model.volume(sel.block.chapter).book, sel.text); onClose() }
                 IconAction(Icons.Default.FindReplace, R.string.replace_word) { rule = Rule(ReaderModel.newId(), RuleKind.DISPLAY, sel.block.raw.text.substring(sel.rawStart, sel.rawEnd), "", model.book.fandom) }
                 IconAction(Icons.Default.Translate, R.string.dictionary) {
                     val i = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, sel.text).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
@@ -468,7 +473,7 @@ private fun shareQuoteCard(context: Context, book: Book, quote: String) = shareF
 // --- Диалоги ---
 
 @Composable
-fun NoteDialog(note: Note, onClose: () -> Unit) {
+fun NoteDialog(note: Note, stored: (Note) -> Note = { it }, onClose: () -> Unit) {
     val app = LocalContext.current.app
     var text by remember { mutableStateOf(note.comment) }
     var color by remember { mutableIntStateOf(note.color) }
@@ -490,7 +495,7 @@ fun NoteDialog(note: Note, onClose: () -> Unit) {
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 8, placeholder = { Text(stringResource(R.string.comment)) })
             }
         },
-        confirmButton = { TextButton({ app.scope.launch { app.dao.save(note.copy(comment = text.trim(), color = color)) }; onClose() }) { Text(stringResource(R.string.save)) } },
+        confirmButton = { TextButton({ app.scope.launch { app.dao.save(stored(note).copy(comment = text.trim(), color = color)) }; onClose() }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton({ app.scope.launch { app.dao.deleteNote(note.id) }; onClose() }) { Text(stringResource(R.string.delete)) } },
     )
 }

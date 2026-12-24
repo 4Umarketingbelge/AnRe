@@ -35,10 +35,10 @@ private val SENTENCES = listOf(
 
 internal fun paragraph(chapter: Int, n: Int) = "Абзац $chapter.$n. " + (0..(n % 4)).joinToString(" ") { SENTENCES[(chapter + n + it) % SENTENCES.size] }
 
-internal fun fb2(title: String = "Свет маяка", author: String = "Рунина", chapters: Int = 6, paragraphs: Int = 25, edit: (Int, Int, String) -> String? = { _, _, s -> s }) = buildString {
+internal fun fb2(title: String = "Свет маяка", author: String = "Рунина", chapters: Int = 6, paragraphs: Int = 25, number: Int = 1, edit: (Int, Int, String) -> String? = { _, _, s -> s }) = buildString {
     append("""<?xml version="1.0" encoding="UTF-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info>""")
     append("<genre>adventure</genre><author><first-name>Анна</first-name><last-name>$author</last-name></author><book-title>$title</book-title>")
-    append("""<annotation><p>История смотрителя, который ждал один корабль.</p></annotation><lang>ru</lang><sequence name="Северные маяки" number="1"/></title-info></description><body>""")
+    append("""<annotation><p>История смотрителя, который ждал один корабль.</p></annotation><lang>ru</lang><sequence name="Северные маяки" number="$number"/></title-info></description><body>""")
     for (c in 1..chapters) {
         append("<section><title><p>Глава $c</p></title>")
         for (p in 1..paragraphs) edit(c, p, paragraph(c, p))?.let { append("<p>$it</p>") }

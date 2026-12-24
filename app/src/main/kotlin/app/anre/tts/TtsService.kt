@@ -58,6 +58,8 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
+import app.anre.data.BookStatus
+import app.anre.reader.joinedVolumes
 
 /** Что звучит сейчас. Позиции — по исходному тексту, как и у чтения глазами. */
 data class Speech(
@@ -193,6 +195,19 @@ class TtsService : Service() {
         return true
     }
 
+    /** Цикл читают подряд: за последней главой тома начинается следующий. */
+    private suspend fun nextVolume(): Boolean {
+        val b = book ?: return false
+        if (chapterIndex + 1 < b.chapters || !settings.joins(b)) return false
+        val volumes = joinedVolumes(app.dao.allBooks(), b)
+        val next = volumes.getOrNull(volumes.indexOfFirst { it.id == b.id } + 1) ?: return false
+        finishSession()
+        app.library.setStatus(b.id, BookStatus.FINISHED)
+        if (next.status == BookStatus.NEW || next.status == BookStatus.PLANNED || next.status == BookStatus.PAUSED) app.library.setStatus(next.id, BookStatus.READING)
+        book = next
+        return load(0)
+    }
+
     private fun split() {
         val b = chapter?.blocks?.getOrNull(block)
         parts = if (b == null || block in hidden || b.type == BlockType.IMAGE || b.type == BlockType.BREAK) emptyList() else sentences(b.text)
@@ -204,7 +219,7 @@ class TtsService : Service() {
             val c = chapter ?: return stopSelf()
             block += step
             if (block !in c.blocks.indices) {
-                if (!load(chapterIndex + step)) {
+                if (!load(chapterIndex + step) && !(step > 0 && nextVolume())) {
                     if (step > 0) { stopSelf(); return }
                     block = 0; split(); part = 0
                     break

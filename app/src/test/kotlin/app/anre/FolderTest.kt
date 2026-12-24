@@ -51,6 +51,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import android.os.Bundle
 
 /** Папка с файлами, какой её видит приложение через системное окно выбора. */
 class FolderProvider : ContentProvider() {
@@ -73,9 +74,24 @@ class FolderProvider : ContentProvider() {
         opened++
         val f = File(root, DocumentsContract.getDocumentId(uri).removePrefix("root/"))
         if (!f.exists()) throw FileNotFoundException(f.path)
-        return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
+        return if (full && 'w' in mode) ParcelFileDescriptor.open(File("/dev/full"), ParcelFileDescriptor.MODE_WRITE_ONLY)
+        else ParcelFileDescriptor.open(f, ParcelFileDescriptor.parseMode(mode))
     }
     override fun getType(uri: Uri): String? = null
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        @Suppress("DEPRECATION") val uri = extras?.getParcelable<Uri>("uri") ?: return null
+        val id = DocumentsContract.getDocumentId(uri)
+        if (id in broken) throw IllegalStateException("поставщик сломан")
+        return when (method) {
+            "android:createDocument" -> {
+                val name = extras.getString("_display_name")!!
+                File(root, "$id/$name".removePrefix("root/")).apply { parentFile!!.mkdirs(); createNewFile() }
+                Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(tree, "$id/$name")) }
+            }
+            "android:deleteDocument" -> { File(root, id.removePrefix("root/")).delete(); Bundle() }
+            else -> null
+        }
+    }
     override fun insert(uri: Uri, v: ContentValues?): Uri? = null
     override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
     override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 0
@@ -85,6 +101,12 @@ class FolderProvider : ContentProvider() {
         lateinit var root: File
         @Volatile var opened = 0
         var broken = emptySet<String>()
+        /** Место на карте кончилось. */
+        var full = false
+        fun start(folder: File) {
+            Robolectric.buildContentProvider(FolderProvider::class.java).create(ProviderInfo().apply { authority = AUTHORITY })
+            root = folder; opened = 0; broken = emptySet(); full = false
+        }
         val tree: Uri get() = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root")
     }
 }
@@ -99,10 +121,7 @@ class FolderTest {
     private val root = File(app.cacheDir, "sd").apply { mkdirs() }
 
     @Before fun start() {
-        Robolectric.buildContentProvider(FolderProvider::class.java).create(ProviderInfo().apply { authority = FolderProvider.AUTHORITY })
-        FolderProvider.root = root
-        FolderProvider.opened = 0
-        FolderProvider.broken = emptySet()
+        FolderProvider.start(root)
     }
 
     private fun put(path: String, bytes: ByteArray) = File(root, path).apply { parentFile!!.mkdirs(); writeBytes(bytes) }

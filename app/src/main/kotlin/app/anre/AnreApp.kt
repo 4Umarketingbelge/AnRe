@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
+import app.anre.work.BackupWorker
 
 class AnreApp : Application(), Configuration.Provider {
     // WorkManager поднимается при первом обращении, а не на каждом запуске.
@@ -100,6 +101,10 @@ class AnreApp : Application(), Configuration.Provider {
         scope.launch {
             settings.data.map { Triple(it.network && it.backgroundChecks, it.wifiOnly, it.checkHours) }.distinctUntilChanged()
                 .collect { (on, wifi, hours) -> CheckWorker.schedule(this@AnreApp, on, wifi, hours) }
+        }
+        scope.launch {
+            settings.data.map { Pair(it.backupFolder, it.backupDays) }.distinctUntilChanged()
+                .collect { (folder, days) -> BackupWorker.schedule(this@AnreApp, folder, days) }
         }
     }
 

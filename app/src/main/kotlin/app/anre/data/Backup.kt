@@ -19,6 +19,12 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import android.provider.DocumentsContract
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Serializable
 data class BackupData(
@@ -76,6 +82,58 @@ class Backup(private val context: Context, private val library: Library, private
                 }
             }
         }
+    }
+
+    private val writing = Mutex()
+
+    /**
+     * Очередная копия в выбранную папку. Старые удаляются только после того, как новая записана целиком:
+     * неудача никогда не оставляет читателя без прежних копий.
+     */
+    suspend fun auto(): Boolean = writing.withLock {
+        withContext(Dispatchers.IO) {
+            val s = settings.data.first()
+            if (s.backupFolder.isEmpty()) return@withContext true
+            val resolver = context.contentResolver
+            try {
+                val tree = Uri.parse(s.backupFolder)
+                val dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                // Хвост прошлой попытки, которую оборвала система.
+                if (s.backupDraft.isNotEmpty()) runCatching { DocumentsContract.deleteDocument(resolver, Uri.parse(s.backupDraft)) }
+                val name = PREFIX + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss")) + ".zip"
+                val file = DocumentsContract.createDocument(resolver, dir, "application/zip", name) ?: throw BookException(BookError.MISSING)
+                settings.updateData { it.copy(backupDraft = file.toString()) }
+                try {
+                    export(file, s.backupBooks)
+                } catch (e: Throwable) {
+                    withContext(NonCancellable) { runCatching { DocumentsContract.deleteDocument(resolver, file) }; settings.updateData { it.copy(backupDraft = "") } }
+                    throw e
+                }
+                settings.updateData { it.copy(backupDraft = "", backupAt = System.currentTimeMillis(), backupFailed = false) }
+                runCatching { copies(tree).drop(s.backupKeep.coerceAtLeast(1)).forEach { DocumentsContract.deleteDocument(resolver, it) } }
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // У каждого облака и файлового менеджера свои исключения; читателю важно одно — копии нет.
+                settings.updateData { it.copy(backupFailed = true) }
+                false
+            }
+        }
+    }
+
+    /** Наши автоматические копии, новые впереди. Чужие файлы в папке не трогаем. */
+    private fun copies(tree: Uri): List<Uri> {
+        val id = DocumentsContract.getTreeDocumentId(tree)
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val out = ArrayList<Pair<String, Uri>>()
+        context.contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id), columns, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1) ?: continue
+                if (AUTO.matches(name)) out += name to DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+            }
+        }
+        return out.sortedByDescending { it.first }.map { it.second }
     }
 
     suspend fun restore(uri: Uri, withSettings: Boolean): RestoreReport = withContext(Dispatchers.IO) {
@@ -168,10 +226,15 @@ class Backup(private val context: Context, private val library: Library, private
         if (withSettings) settings.updateData { now ->
             // Доступ в сеть, блокировка и разрешения на папки принадлежат устройству, а не копии.
             d.settings.copy(network = now.network, backgroundChecks = now.backgroundChecks, lock = now.lock, folders = now.folders,
+                backupFolder = now.backupFolder, backupAt = now.backupAt, backupFailed = now.backupFailed, backupDraft = now.backupDraft,
                 clouds = now.clouds + d.settings.clouds.filter { c -> now.clouds.none { it.link == c.link } })
         }
         return RestoreReport(added, updated, notes.size, skipped)
     }
 
-    companion object { private const val MANIFEST = "library.json" }
+    companion object {
+        private const val MANIFEST = "library.json"
+        private const val PREFIX = "AnRe-auto-"
+        private val AUTO = Regex("""AnRe-auto-\d{4}-\d{2}-\d{2}-\d{6}\.zip""")
+    }
 }

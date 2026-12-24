@@ -131,7 +131,7 @@ class Typesetter(
     private val language: String,
     private val width: Int,
     private val maxHeight: Int,
-    private val image: (String?) -> File?,
+    private val image: (DisplayBlock) -> File?,
 ) {
     private val family = Fonts.family(fontsDir, type.font, type.weight)
     private val ink = Color(theme.ink)
@@ -146,7 +146,7 @@ class Typesetter(
         val t = b.raw.type
         val gap = (em * type.paragraphSpacing).toInt()
         if (t == BlockType.IMAGE) {
-            val file = image(b.raw.ref)
+            val file = image(b)
             val size = file?.let(BookFiles::size) ?: return Measured(b, null, null, width, 0, 0, 0)
             // Мелкие рисунки не растягиваем больше чем вдвое, крупные вписываем в страницу.
             var w = minOf(width.toFloat(), size.first * density.density).coerceAtLeast(minOf(width.toFloat(), size.first.toFloat()))

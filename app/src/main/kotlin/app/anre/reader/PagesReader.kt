@@ -127,11 +127,11 @@ fun PagesReader(book: Book, startPage: Int?, onClose: () -> Unit, onOpenBook: (S
     val marked = notes.firstOrNull { it.kind == NoteKind.BOOKMARK && it.chapter == page }
     fun go(p: Int) { if (p >= src.count) finished = true else if (p >= 0) { page = p; jump++; zoom = 1f; pan = Offset.Zero } }
 
-    val session = remember { SessionTracker(app, book.id) }
+    val session = remember { SessionTracker(app) }
     suspend fun save() = app.dao.setPosition(book.id, page, 0, 0, "", "${page + 1} / ${src.count}", (page + 1f) / src.count, System.currentTimeMillis())
     LaunchedEffect(page) { session.jumped(); delay(500); save() }
     LifecycleResumeEffect(book.id) {
-        session.start()
+        session.start(book.id)
         onPauseOrDispose { app.scope.launch { save(); ContinueWidget.refresh(app) }; session.finish() }
     }
     LaunchedEffect(book.id) { if (book.status in setOf(BookStatus.NEW, BookStatus.PLANNED, BookStatus.PAUSED)) app.library.setStatus(book.id, BookStatus.READING) }

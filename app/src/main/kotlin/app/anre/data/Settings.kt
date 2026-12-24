@@ -22,7 +22,7 @@ enum class ReadMode { PAGES, SCROLL }
 enum class TurnStyle { NONE, SLIDE, PAPER }
 enum class TapAction { NONE, NEXT, PREVIOUS, MENU, BOOKMARK, THEME, CONTENTS, SPEAK, NEXT_CHAPTER, PREVIOUS_CHAPTER }
 enum class StatusItem { CLOCK, BATTERY, CHAPTER, PERCENT, TIME_LEFT }
-enum class HomeBlock { UPDATES, ADDED, RECENT, FANDOMS, SERIES, PLANNED, STATS }
+enum class HomeBlock { UPDATES, FOR_YOU, ADDED, RECENT, FANDOMS, SERIES, PLANNED, STATS }
 enum class ScreenOrientation { AUTO, PORTRAIT, LANDSCAPE, REVERSE }
 
 /** Цвета страницы. [name] пуст у встроенных тем: их названия лежат в ресурсах. */
@@ -92,6 +92,8 @@ data class BookPrefs(
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
+    /** Главная и карточка книги подстраиваются под обложку. */
+    val coverColors: Boolean = true,
     val eink: Boolean = false,
     // Оформление страницы
     val theme: String = "paper",
@@ -126,6 +128,8 @@ data class AppSettings(
     val home: List<HomeBlock> = HomeBlock.entries,
     val hiddenHome: Set<HomeBlock> = emptySet(),
     val grid: Boolean = true,
+    /** Циклы, которые читаются подряд, как одна книга. */
+    val joined: Set<String> = emptySet(),
     val folders: List<String> = emptyList(),
     /** Переносить найденные в папках книги в библиотеку, не дожидаясь первого открытия. */
     val keepCopies: Boolean = true,
@@ -145,6 +149,16 @@ data class AppSettings(
     /** Папки Google Диска и Dropbox, открытые по ссылке. */
     val clouds: List<CloudFolder> = emptyList(),
     val lock: Boolean = false,
+    // Автоматическая копия
+    /** Папка для копий; пусто — выключено. */
+    val backupFolder: String = "",
+    val backupDays: Int = 7,
+    val backupKeep: Int = 5,
+    val backupBooks: Boolean = false,
+    val backupAt: Long = 0,
+    val backupFailed: Boolean = false,
+    /** Копия, запись которой могла оборваться. */
+    val backupDraft: String = "",
     // Новые версии приложения
     val autoUpdate: Boolean = false,
     /** Папка Google Диска вместо страницы проекта. */
@@ -158,6 +172,16 @@ data class AppSettings(
 ) {
     val themes: List<PageTheme> get() = PageTheme.BUILT_IN + customThemes
     fun pageTheme(id: String) = themes.firstOrNull { it.id == id } ?: PageTheme.BUILT_IN[0]
+
+    /** Порядок, выбранный читателем, и новые разделы, которых тогда ещё не было. */
+    val homeBlocks: List<HomeBlock> get() {
+        val out = home.distinct().toMutableList()
+        HomeBlock.entries.forEachIndexed { i, b -> if (b !in out) out.add(i.coerceAtMost(out.size), b) }
+        return out
+    }
+
+    fun joins(b: Book) = b.series.isNotBlank() && b.series.trim().lowercase() in joined && !b.bookFormat.isPaged
+    fun join(series: String, on: Boolean) = series.trim().lowercase().let { copy(joined = if (on) joined + it else joined - it) }
 
     fun themeAt(now: LocalTime): String {
         if (!schedule) return if (night) nightTheme else theme

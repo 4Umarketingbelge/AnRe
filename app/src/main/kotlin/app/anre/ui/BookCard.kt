@@ -84,6 +84,9 @@ import app.anre.reader.shareFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.anre.reader.seriesVolumes
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 
 @Composable
 fun BookScreen(id: String) {
@@ -145,9 +148,12 @@ fun BookScreen(id: String) {
             }
         }
     }) { m ->
-        Column(m.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        val tint = rememberCoverColors(b)
+        val dark = isDark(LocalSettings.current)
+        val glow = tint?.let { Color(if (dark) it.mid else it.accent).copy(alpha = if (dark) 0.75f else 0.55f) } ?: Color.Transparent
+        Column(m.verticalScroll(rememberScrollState()).background(Brush.verticalGradient(0f to glow, 1f to Color.Transparent, endY = with(LocalDensity.current) { 260.dp.toPx() })).padding(top = 8.dp, bottom = 32.dp)) {
             Row(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(18.dp)) {
-                Cover(b, Modifier.width(120.dp))
+                Cover(b, Modifier.width(120.dp).opens(b.id))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                     Text(b.title, style = MaterialTheme.typography.headlineSmall)
                     if (b.author.isNotBlank()) Text(b.author, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -250,7 +256,7 @@ fun SeriesScreen(name: String) {
     val app = LocalContext.current.app
     val nav = LocalNav.current
     val all by app.books.collectAsState(emptyList())
-    val volumes = remember(all) { all.filter { it.series.equals(name, true) }.sortedWith(compareBy({ it.seriesIndex ?: Double.MAX_VALUE }, { it.title })) }
+    val volumes = remember(all) { seriesVolumes(all, name) }
     var open by remember { mutableStateOf<String?>(null) }
     val toc by produceState<List<String>>(emptyList(), open) { value = open?.let { id -> withContext(Dispatchers.IO) { runCatching { app.files.index(app.files.content(id)).chapters.map { it.title } }.getOrDefault(emptyList()) } }.orEmpty() }
     Screen(name, nav::back) { m ->
@@ -263,6 +269,13 @@ fun SeriesScreen(name: String) {
                     Text(stringResource(R.string.series_progress, percent(p), "%,d".format(words)))
                     LinearProgressIndicator({ p }, Modifier.fillMaxWidth())
                     volumes.firstOrNull { it.status != BookStatus.FINISHED }?.let { n -> Button({ nav.read(n.id) }) { Text(stringResource(R.string.continue_reading) + ": " + n.title, maxLines = 1) } }
+                }
+                val s = LocalSettings.current
+                val texts = volumes.filter { !it.bookFormat.isPaged }
+                if (texts.size > 1) SwitchRow(stringResource(R.string.join_series), s.joins(texts[0]), stringResource(R.string.join_series_hint)) { on ->
+                    app.update { it.join(name, on) }
+                    // Тома из папки готовим сразу, чтобы цепочка не обрывалась на первом из них.
+                    if (on) app.scope.launch { texts.filter { !it.ready }.forEach { try { app.library.prepare(it.id) } catch (e: java.io.IOException) { /* причина видна в карточке */ } } }
                 }
             }
             volumes.forEach { b ->

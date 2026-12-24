@@ -52,7 +52,7 @@ class BookFiles(filesDir: File, private val cacheDir: File) {
         // Книга, открытая сразу после запуска, уже могла завести свои временные файлы.
         fun old(f: File) = f.lastModified() < born
         root.listFiles()?.filter { it.name.startsWith(".staging-") && old(it) }?.forEach { it.deleteRecursively() }
-        File(cacheDir, "import").listFiles()?.filter(::old)?.forEach { it.delete() }
+        File(cacheDir, "import").listFiles()?.filter(::old)?.forEach { it.deleteRecursively() }
     }
 
     /** Переносит подготовленную книгу на место. Обложка, выбранная читателем раньше, остаётся. */

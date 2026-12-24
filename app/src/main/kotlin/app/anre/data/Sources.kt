@@ -22,6 +22,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import app.anre.core.WebBook
+import app.anre.core.WebPage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import org.jsoup.nodes.Element
 
 class NetworkDisabled : IOException("network is off")
 class BadAddress : IOException("address is not allowed")
@@ -101,6 +106,11 @@ class Http(
     }
 }
 
+/** Как идёт скачивание произведения, которым поделились из браузера. */
+data class WebState(val url: String, val title: String = "", val done: Int = 0, val total: Int = 0, val results: List<ImportResult>? = null, val error: Exception? = null) {
+    val running get() = results == null && error == null
+}
+
 data class CheckReport(val books: List<Pair<Book, UpdateResult>>, val items: List<FeedItem>, val errors: Int)
 
 class Sources(private val library: Library, private val http: Http) {
@@ -110,12 +120,94 @@ class Sources(private val library: Library, private val http: Http) {
     suspend fun importUrl(url: String, title: String = "", type: String = "", insecure: Boolean = false): List<ImportResult> {
         val temp = library.files.temp()
         return try {
-            val d = http.get(FicLinks.direct(url), temp, Limits.FILE, insecure)
+            var d = http.get(FicLinks.direct(url), temp, Limits.FILE, insecure)
             // Вместо недоступной книги сайты часто присылают обычную страницу: на полке ей не место.
-            if (type.isNotEmpty() && "html" !in type && "text/html" in d.type.lowercase()) throw NotABook()
+            if (type.isNotEmpty() && "html" !in type && isPage(d)) throw NotABook()
+            if (isPage(d)) d = assemble(d, temp, insecure) ?: throw NotABook()
             library.import(temp, bookName(d.name, title), sourceUrl = url)
         } finally { temp.delete() }
     }
+
+    // ---------- Произведение с сайта ----------
+
+    val web = MutableStateFlow<WebState?>(null)
+    /** Сайт не должен принять нас за атаку: между главами выдерживаем паузу. */
+    internal var pause = 400L
+
+    /** Ссылка из меню «Поделиться»: скачивает все главы и ставит книгу на полку. Ход виден в [web]. */
+    suspend fun share(url: String) {
+        web.value = WebState(url)
+        val end = try { val got = importUrl(url); (web.value ?: WebState(url)).copy(results = got) } catch (e: CancellationException) { throw e } catch (e: Exception) { (web.value ?: WebState(url)).copy(error = e) }
+        web.value = end
+    }
+
+    private fun isPage(d: Http.Download) = "html" in d.type.lowercase()
+
+    /** Собирает книгу из страниц сайта в [temp]. null — новых глав нет ([known] — сколько их уже есть). */
+    private suspend fun assemble(d: Http.Download, temp: File, insecure: Boolean, known: Int = 0): Http.Download? {
+        suspend fun parse(f: File, url: String) = withContext(Dispatchers.Default) { WebPage.parse(TextDecoder.decode(f.readBytes()), url) }
+        // Обрыв на сотой главе не должен стоить девяноста девяти скачанных.
+        val saved = File(temp.parentFile, "web-" + key(d.url))
+        if (System.currentTimeMillis() - saved.lastModified() > 6 * 3_600_000L) saved.deleteRecursively()
+        suspend fun page(url: String): WebPage {
+            val f = File(saved, key(url))
+            if (!f.exists()) {
+                saved.mkdirs()
+                val part = File(saved, "part")
+                for (attempt in 1..4) {
+                    delay(pause)
+                    try { http.get(url, part, 16L * 1024 * 1024, insecure); break } catch (e: IOException) {
+                        val again = e !is NetworkDisabled && e !is BadAddress && e !is Insecure && (e !is HttpError || e.code == 429 || e.code >= 500)
+                        if (attempt == 4 || !again) throw e
+                        delay(attempt * pause * (if (e is HttpError) 20 else 5))
+                    }
+                }
+                if (!part.renameTo(f)) throw IOException("rename")
+            }
+            return parse(f, url)
+        }
+
+        var start = parse(temp, d.url)
+        // Если сайт сам предлагает файл этой книги, он лучше собранного из страниц.
+        for (f in start.files) try {
+            val file = http.get(f.url, temp, Limits.FILE, insecure)
+            if (!isPage(file)) { saved.deleteRecursively(); return file }
+        } catch (e: HttpError) { /* Файл только для своих: собираем по главам. */ }
+        // Поделились одной из глав: полный список лежит на странице оглавления.
+        if (start.chapters.isEmpty()) start.contents?.let { url ->
+            val list = try { page(url) } catch (e: HttpError) { null }
+            if (list != null && list.chapters.any { it.url == start.url }) start = list
+        }
+        if (start.chapters.isNotEmpty() && start.chapters.size <= known) return null
+        val parts = ArrayList<WebBook.Part>()
+        fun report(total: Int) { web.update { s -> s?.copy(title = start.title, done = parts.size, total = total) } }
+        if (start.chapters.isNotEmpty()) {
+            var empty = 0
+            for (link in start.chapters.take(MAX_CHAPTERS)) {
+                report(start.chapters.size)
+                val p = if (link.url == start.url) start else page(link.url)
+                if (p.text == null) empty++
+                parts += WebBook.Part(WebBook.chapterTitle(link.title, p.chapter, start.title, parts.size + 1), p.text ?: Element("div"))
+            }
+            // Вместо текста сайт показывает вход или просьбу подтвердить возраст.
+            if (empty * 2 > parts.size) throw NotABook()
+        } else {
+            if (start.text == null) throw NotABook()
+            val chain = ArrayDeque(listOf(start))
+            val seen = hashSetOf(start.url)
+            while (chain.size < MAX_CHAPTERS) { val p = chain.first().previous?.takeIf(seen::add)?.let { page(it) }?.takeIf { it.text != null } ?: break; chain.addFirst(p); web.update { it?.copy(title = start.title, done = chain.size) } }
+            while (chain.size < MAX_CHAPTERS) { val p = chain.last().next?.takeIf(seen::add)?.let { page(it) }?.takeIf { it.text != null } ?: break; chain.addLast(p); web.update { it?.copy(title = start.title, done = chain.size) } }
+            if (chain.size <= known) return null
+            for (p in chain) parts += WebBook.Part(if (chain.size == 1) "" else WebBook.chapterTitle("", p.chapter, start.title, parts.size + 1), p.text!!)
+        }
+        report(parts.size)
+        val name = start.title.ifEmpty { start.url.trimEnd('/').substringAfterLast('/') }
+        temp.writeText(withContext(Dispatchers.Default) { WebBook.html(name, start.author, start.about, start.url, parts) })
+        saved.deleteRecursively()
+        return Http.Download(temp, name.replace('/', ' ').take(120) + ".html", "text/html", start.url)
+    }
+
+    private fun key(url: String) = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** Адреса вроде /b/123/fb2 не дают имени файла: тогда называем его по каталогу. */
     private fun bookName(name: String, title: String): String {
@@ -167,8 +259,10 @@ class Sources(private val library: Library, private val http: Http) {
     suspend fun checkBook(book: Book): UpdateResult {
         val temp = library.files.temp()
         try {
-            val d = http.get(FicLinks.direct(book.sourceUrl), temp, Limits.FILE)
-            val r = library.offerUpdate(book.id, temp, d.name)
+            var d: Http.Download? = http.get(FicLinks.direct(book.sourceUrl), temp, Limits.FILE)
+            // Собранную с сайта книгу целиком скачиваем заново, только когда глав стало больше.
+            if (isPage(d!!)) d = assemble(d, temp, false, book.chapters)
+            val r = if (d == null) UpdateResult.Same else library.offerUpdate(book.id, temp, d.name)
             library.edit(book.id) { it.copy(checkedAt = System.currentTimeMillis()) }
             dao.log(CheckLog(at = System.currentTimeMillis(), title = book.title, result = describe(r), failed = false))
             return r
@@ -218,4 +312,5 @@ class Sources(private val library: Library, private val http: Http) {
         else -> e.message ?: e.javaClass.simpleName
     }
 
+    private companion object { const val MAX_CHAPTERS = 3_000 }
 }

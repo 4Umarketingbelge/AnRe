@@ -53,6 +53,12 @@ import app.anre.app
 import app.anre.core.CloudLink
 import app.anre.data.CloudFolder
 import kotlinx.coroutines.launch
+import app.anre.data.HttpError
+import app.anre.data.ImportResult
+import app.anre.data.NotABook
+import app.anre.work.WebWorker
+import androidx.compose.ui.text.style.TextOverflow
+import app.anre.LocalNav
 
 /** Выбор папки: доступ сохраняется, поэтому новые книги потом находятся одним касанием. */
 @Composable
@@ -135,6 +141,7 @@ fun CloudDialog(onDismiss: () -> Unit) {
 /** Ход добавления книг. Работа не зависит от экрана: с вкладки можно уйти. */
 @Composable
 fun ScanBar() {
+    WebBar()
     val app = LocalContext.current.app
     val scan by app.library.scan.collectAsState()
     val waiting by app.waiting.collectAsState(0)
@@ -168,4 +175,38 @@ fun ScanBar() {
         },
         confirmButton = { TextButton({ details = false }) { Text(stringResource(R.string.close)) } },
     )
+}
+
+/** Ход скачивания по ссылке «Поделиться» и его итог. */
+@Composable
+fun WebBar() {
+    val context = LocalContext.current
+    val nav = LocalNav.current
+    val state by context.app.sources.web.collectAsState()
+    val w = state ?: return
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                Text(w.title.ifEmpty { w.url }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val e = w.error
+                when {
+                    w.running -> {
+                        Hint(if (w.total > 0) stringResource(R.string.web_chapter, w.done + 1, w.total) else if (w.done > 0) stringResource(R.string.web_chapters, w.done) else stringResource(R.string.web_looking))
+                        if (w.total > 0) LinearProgressIndicator({ w.done.toFloat() / w.total }, Modifier.fillMaxWidth().padding(end = 12.dp)) else LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = 12.dp))
+                    }
+                    e != null -> {
+                        Hint(if (e is HttpError && e.code in setOf(401, 403, 429, 503) || e is NotABook) stringResource(R.string.web_refused) else networkDetails(context, e))
+                        TextButton({ WebWorker.start(context, w.url) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.retry)) }
+                    }
+                    else -> {
+                        val r = w.results.orEmpty()
+                        Hint(importMessage(context, r))
+                        val id = r.firstNotNullOfOrNull { (it as? ImportResult.Added)?.book?.id ?: (it as? ImportResult.Duplicate)?.book?.id }
+                        if (id != null) TextButton({ context.app.sources.web.value = null; nav.read(id) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.read)) }
+                    }
+                }
+            }
+            IconAction(Icons.Default.Close, if (w.running) R.string.stop else R.string.close) { WebWorker.stop(context) }
+        }
+    }
 }

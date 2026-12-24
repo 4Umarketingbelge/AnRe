@@ -187,6 +187,7 @@ interface LibraryDao {
     @Query("SELECT * FROM notes ORDER BY createdAt DESC") fun notes(): Flow<List<Note>>
     @Query("SELECT * FROM notes") suspend fun allNotes(): List<Note>
     @Query("SELECT * FROM notes WHERE bookId = :id ORDER BY chapter, block, start") fun notesOf(id: String): Flow<List<Note>>
+    @Query("SELECT * FROM notes WHERE bookId IN (:ids) ORDER BY chapter, block, start") fun notesOf(ids: List<String>): Flow<List<Note>>
     @Query("SELECT * FROM notes WHERE bookId = :id ORDER BY chapter, block, start") suspend fun notesList(id: String): List<Note>
     @Upsert suspend fun save(note: Note)
     @Upsert suspend fun saveNotes(notes: List<Note>)

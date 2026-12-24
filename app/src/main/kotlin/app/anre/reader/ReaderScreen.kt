@@ -115,33 +115,50 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.produceState
 
 val MARK_COLORS = listOf(0xFFE3BE78, 0xFFA796D0, 0xFF7DB88F, 0xFF76A9D8, 0xFFDC7F78).map(::Color)
 
-enum class Panel { NONE, RECAP, CAST, CONTENTS, STYLE, SEARCH, SPEECH, AUTO, AUTHOR, CLEAN }
+enum class Panel { NONE, RECAP, CAST, CONTENTS, STYLE, SEARCH, SPEECH, AUTO, AUTHOR, CLEAN, BEFORE }
 
 @Composable
 fun ReaderScreen(bookId: String, start: Anchor?, onClose: () -> Unit, onOpenBook: (String) -> Unit) {
     val app = LocalContext.current.app
     var model by remember(bookId) { mutableStateOf<ReaderModel?>(null) }
+    // В сплошном цикле книга меняется на ходу: после перезапуска возвращаемся в тот том, до которого дочитали.
+    var id by rememberSaveable(bookId) { mutableStateOf(bookId) }
+    val joined = LocalSettings.current.joined
     var paged by remember(bookId) { mutableStateOf<Book?>(null) }
     var failed by remember(bookId) { mutableStateOf(false) }
     var why by remember(bookId) { mutableStateOf<BookError?>(null) }
-    LaunchedEffect(bookId) {
+    LaunchedEffect(bookId, joined) {
+        val before = model?.also { m -> id = m.book.id; m.save() }
+        if (before != null && before.joined == before.app.settings.data.first().joins(before.book)) return@LaunchedEffect
         runCatching {
             // Книга из папки попадает в библиотеку при первом открытии, если фоновая подготовка до неё ещё не дошла.
-            val b = app.dao.book(bookId)?.let { if (it.ready) it else app.library.prepare(bookId) }
+            val b = app.dao.book(id)?.let { if (it.ready) it else app.library.prepare(id) }
             when {
                 b == null -> failed = true
                 b.bookFormat.isPaged -> paged = b
-                else -> ReaderModel.open(app, bookId).let { m ->
-                    if (m == null) failed = true else { if (start != null) { m.raw(start.chapter); m.go(start) }; m.raw(m.position.chapter); model = m }
+                else -> ReaderModel.open(app, id).let { m ->
+                    if (m == null) failed = true else {
+                        if (start != null && before == null && id == bookId) m.global(bookId, start).let { m.raw(it.chapter); m.go(it) }
+                        m.raw(m.position.chapter); model = m
+                    }
                 }
             }
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; why = (it as? BookException)?.error; failed = true }
     }
     val m = model
     val p = paged
+    LaunchedEffect(m) { if (m != null) snapshotFlow { m.book.id }.collect { id = it } }
     when {
         failed -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), Alignment.Center) {
             Empty(stringResource(R.string.open_failed), stringResource(why?.let(::errorLabel) ?: R.string.open_failed_hint)) { Button(onClose) { Text(stringResource(R.string.back)) } }
@@ -199,11 +216,16 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     val theme = s.pageTheme(model.prefs.theme ?: s.themeAt(now))
     val type = model.prefs.type ?: s.type
 
-    val notes by app.dao.notesOf(model.book.id).collectAsState(emptyList())
+    val notes by remember(model) { app.dao.notesOf(model.volumes.map { it.book.id }).map(model::shown) }.collectAsState(emptyList())
     val speech by TtsService.state.collectAsState()
-    val speaking = speech?.takeIf { it.bookId == model.book.id }
+    val speaking = speech?.let(model::shown)
     var chrome by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(if (s.recap && needsRecap(model.book.openedAt, model.book.progress, System.currentTimeMillis())) Panel.RECAP else Panel.NONE) }
+    // Предыдущий том цикла, если его читали: перед новым напоминаем, чем он кончился.
+    val previous by produceState<Book?>(null, model) {
+        value = previousInSeries(app.dao.allBooks(), model.volumes.first().book)?.takeIf { it.ready && !it.bookFormat.isPaged && (it.status == BookStatus.FINISHED || it.progress > 0.5f) }
+        if (s.recap && value != null && panel == Panel.NONE && model.book.openedAt == null && model.position == Anchor()) panel = Panel.BEFORE
+    }
     var who by remember { mutableStateOf<String?>(null) }
     var selection by remember { mutableStateOf<Selection?>(null) }
     var footnote by remember { mutableStateOf<String?>(null) }
@@ -218,8 +240,12 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     fun flash(t: String) { hint = t; hintAt = System.nanoTime() }
     LaunchedEffect(hintAt) { delay(900); hint = null }
 
+    // Начался другой том: говорим об этом, ведь переход незаметен.
+    var tome by remember(model) { mutableStateOf(model.book.id) }
+    LaunchedEffect(model.book.id) { if (tome != model.book.id) { tome = model.book.id; flash(model.book.title) } }
+
     ReadingWindow(s, Color(theme.paper), chrome)
-    LifecycleResumeEffect(model) { model.session.start(); onPauseOrDispose { model.flush() } }
+    LifecycleResumeEffect(model) { model.begin(); onPauseOrDispose { model.flush() } }
     val rules by app.dao.rules().collectAsState(null)
     LaunchedEffect(rules) { rules?.let { if (it != model.rules) model.rules = it } }
 
@@ -241,7 +267,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
             TapAction.MENU -> if (panel == Panel.STYLE) panel = Panel.NONE else chrome = !chrome
             TapAction.BOOKMARK -> model.bookmark(notes)
             TapAction.CONTENTS -> panel = Panel.CONTENTS
-            TapAction.SPEAK -> if (speaking != null) TtsService.toggle(context) else TtsService.play(context, model.book.id, model.position)
+            TapAction.SPEAK -> if (speaking != null) TtsService.toggle(context) else model.speak(model.position)
             TapAction.NEXT_CHAPTER -> if (model.position.chapter < model.index.chapters.lastIndex) model.go(Anchor(model.position.chapter + 1))
             TapAction.PREVIOUS_CHAPTER -> if (model.position.chapter > 0) model.go(Anchor(model.position.chapter - 1))
             TapAction.THEME -> {
@@ -321,7 +347,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
                 selection != null -> selection = null
                 locked -> flash(context.getString(R.string.touch_locked))
                 chrome -> chrome = false
-                mark?.kind == MarkKind.NOTE -> footnote = model.notesText[mark.ref] ?: context.getString(R.string.note_missing)
+                mark?.kind == MarkKind.NOTE -> footnote = model.footnote(hit.block.chapter, mark.ref) ?: context.getString(R.string.note_missing)
                 mark?.kind == MarkKind.LINK -> footnote = mark.ref
                 note != null -> editing = note
                 hit?.slice?.item?.image != null && zone(p) == TapAction.MENU -> picture = hit.slice.item.image
@@ -416,6 +442,15 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
                     val marked = notes.any { it.kind == NoteKind.BOOKMARK && it.chapter == model.position.chapter && it.block == model.position.block }
                     IconAction(if (marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, R.string.bookmark) { model.bookmark(notes) }
                     IconAction(Icons.Default.Search, R.string.search) { chrome = false; panel = Panel.SEARCH }
+                    var more by remember { mutableStateOf(false) }
+                    Box {
+                        IconAction(Icons.Default.MoreVert, R.string.more) { more = true }
+                        DropdownMenu(more, { more = false }) {
+                            @Composable fun Go(label: Int, to: Panel) = DropdownMenuItem({ Text(stringResource(label)) }, { more = false; chrome = false; panel = to })
+                            Go(R.string.recap_title, Panel.RECAP)
+                            if (previous != null) Go(R.string.before_title, Panel.BEFORE)
+                        }
+                    }
                     IconAction(Icons.Default.Lock, R.string.lock_touch) { chrome = false; locked = true; flash(context.getString(R.string.touch_locked)) }
                 }
             }
@@ -446,13 +481,13 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
         selection?.let { sel ->
             SelectionBar(
                 sel, model, Modifier.align(Alignment.BottomCenter), onChange = { selection = it }, onClose = { selection = null },
-                onWho = { who = it; selection = null; panel = Panel.CAST }, onEdit = { editing = it }, onSpeak = { TtsService.play(context, model.book.id, Anchor(sel.block.chapter, sel.block.index, sel.rawStart)); selection = null },
+                onWho = { who = it; selection = null; panel = Panel.CAST }, onEdit = { editing = it }, onSpeak = { model.speak(Anchor(sel.block.chapter, sel.block.index, sel.rawStart)); selection = null },
             )
         }
         if (speaking != null && !chrome && selection == null && panel != Panel.STYLE) SpeechBar(speaking, Modifier.align(Alignment.BottomCenter))
     }
 
-    Panels(panel, model, notes, theme, who, onClose = { panel = Panel.NONE }, onPanel = { panel = it })
+    Panels(panel, model, notes, theme, who, previous, onClose = { panel = Panel.NONE }, onPanel = { panel = it })
     footnote?.let { text ->
         FootnoteDialog(text, onClose = { footnote = null }) { url ->
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
@@ -460,7 +495,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     }
     table?.let { TableDialog(it) { table = null } }
     picture?.let { PictureDialog(it) { picture = null } }
-    editing?.let { NoteDialog(it, onClose = { editing = null }) }
+    editing?.let { NoteDialog(it, model::stored) { editing = null } }
     if (finished) FinishDialog(model.book, onClose = { finished = false }, onExit = onClose, onOpenBook = onOpenBook)
 }
 
@@ -512,8 +547,20 @@ fun EndOfBook(book: Book, onOpenBook: (String) -> Unit, ink: Color = Color.Unspe
     }
 }
 
-fun nextInSeries(all: List<Book>, b: Book): Book? {
-    if (b.series.isBlank()) return null
-    val volumes = all.filter { it.series.equals(b.series, true) }.sortedWith(compareBy({ it.seriesIndex ?: Double.MAX_VALUE }, { it.title }))
-    return volumes.getOrNull(volumes.indexOfFirst { it.id == b.id } + 1)
+/** Тома цикла по порядку. */
+fun seriesVolumes(all: List<Book>, series: String): List<Book> = if (series.isBlank()) emptyList()
+else all.filter { it.series.trim().equals(series.trim(), true) }.sortedWith(compareBy({ it.seriesIndex ?: Double.MAX_VALUE }, { it.title }))
+
+private fun neighbour(all: List<Book>, b: Book, step: Int): Book? = seriesVolumes(all, b.series).let { v -> v.getOrNull(v.indexOfFirst { it.id == b.id }.takeIf { it >= 0 }?.plus(step) ?: -1) }
+fun nextInSeries(all: List<Book>, b: Book): Book? = neighbour(all, b, 1)
+fun previousInSeries(all: List<Book>, b: Book): Book? = neighbour(all, b, -1)
+
+/** Тома для чтения подряд: без страничных форматов и без вторых экземпляров того же тома. */
+fun joinedVolumes(all: List<Book>, b: Book): List<Book> {
+    val volumes = seriesVolumes(all, b.series).filter { !it.bookFormat.isPaged }
+        .groupBy { if (it.seriesIndex == null) it.id else "${it.seriesIndex} ${it.title.lowercase()}" }.values.map { same -> same.firstOrNull { it.id == b.id } ?: same.maxBy { it.progress } }
+    // Том, который ещё не перенесён в библиотеку, прерывает цепочку: пропустить его молча нельзя.
+    val at = volumes.indexOfFirst { it.id == b.id }
+    val from = (at downTo 0).takeWhile { it == at || volumes[it].ready }.last()
+    return volumes.drop(from).withIndex().takeWhile { (i, v) -> v.ready || i == at - from }.map { it.value }
 }

@@ -91,6 +91,9 @@ import app.anre.ui.isDark
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import app.anre.data.TurnStyle
+import app.anre.ui.OpeningCover
+import app.anre.work.WebWorker
 
 @Serializable
 sealed interface Route {
@@ -114,8 +117,13 @@ class Nav(initial: List<Route> = listOf(Route.Tab(0))) {
     fun open(r: Route) { if (top != r) stack += r }
     fun read(id: String, at: Anchor? = null) {
         stack.removeAll { it is Route.Read }
+        if (stack.isNotEmpty()) opening = id
         stack += if (at == null) Route.Read(id) else Route.Read(id, at.chapter, at.block, at.offset)
     }
+    /** Книга, которую открыли касанием: она раскрывается из своей обложки. */
+    var opening by mutableStateOf<String?>(null)
+    /** Где на экране стоят обложки, из которых открывают книги. */
+    val coverAt = HashMap<String, androidx.compose.ui.geometry.Rect>()
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun tab(i: Int) { stack.clear(); stack += Route.Tab(i) }
     /** Отбор, с которым полка откроется после перехода с главной. */
@@ -246,6 +254,10 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
             androidx.compose.runtime.key(top) {
                 ReaderScreen(top.id, if (top.chapter >= 0) Anchor(top.chapter, top.block, top.offset) else null, nav::back) { nav.read(it) }
             }
+            nav.opening?.let { id ->
+                if (settings.eink || settings.turn == TurnStyle.NONE) nav.opening = null
+                else OpeningCover(id, nav.coverAt[id]) { nav.opening = null }
+            }
             return@CompositionLocalProvider
         }
         val content = @Composable {
@@ -298,12 +310,14 @@ private suspend fun openIntent(context: Context, i: Intent, nav: Nav, snackbar: 
         Intent.ACTION_VIEW -> i.data?.let { app.library.import(it) }
         Intent.ACTION_SEND -> {
             val stream = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)
-            val url = i.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("""https?://\S+""").find(it)?.value }
+            val url = i.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("""https?://\S+""").find(it)?.value?.trimEnd('.', ',', ';', ')', '»', '"') }
             when {
                 stream != null -> app.library.import(stream)
                 url != null && UrlPolicy.normalize(url) != null -> {
                     if (!app.settings.data.first().network) { nav.tab(2); app.scope.launch { snackbar.showSnackbar(context.getString(R.string.network_off_hint)) }; return }
-                    try { app.sources.importUrl(url) } catch (e: java.io.IOException) { snackbar.showSnackbar(context.getString(R.string.network_failed)); return }
+                    WebWorker.start(context, url)
+                    nav.tab(1)
+                    return
                 }
                 else -> null
             }

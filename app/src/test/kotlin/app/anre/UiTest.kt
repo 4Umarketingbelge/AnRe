@@ -30,6 +30,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.TimeUnit
+import android.os.Looper
+import java.time.Duration
+import kotlin.test.assertTrue
+import org.robolectric.Shadows.shadowOf
 
 /** Общее для проверок экранов: открыть, дождаться текста, снять картинку (с -Pscreenshots). */
 @RunWith(RobolectricTestRunner::class)
@@ -62,6 +66,18 @@ abstract class UiTest {
             rule.waitForIdle()
         }
         throw AssertionError("не нашли «$text»")
+    }
+
+    /** Ждёт и экран, и отложенную работу: часы главного потока в проверке сами не идут. */
+    protected fun eventually(what: String, done: () -> Boolean) {
+        val until = System.currentTimeMillis() + 10_000
+        while (!done()) {
+            assertTrue(System.currentTimeMillis() < until, "не дождались: $what")
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+            rule.mainClock.advanceTimeBy(100)
+            Thread.sleep(20)
+        }
+        rule.waitForIdle()
     }
 
     protected fun awaitButton(label: String) = rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty() }

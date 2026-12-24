@@ -51,6 +51,7 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import app.anre.work.WebWorker
 
 fun networkMessage(c: Context, e: Exception): String = when (e) {
     is NetworkDisabled -> c.getString(R.string.network_off_hint)
@@ -113,6 +114,7 @@ fun SourcesScreen() {
                     if (busy) CircularProgressIndicator()
                 }
             }
+            item { WebBar() }
             val fresh = books.filter { it.pending || it.newChapters > 0 }
             if (fresh.isNotEmpty()) { item { Section(stringResource(R.string.home_updates)) }; items(fresh, key = { "b" + it.id }) { UpdateRow(it) } }
             if (items.isNotEmpty()) {
@@ -140,7 +142,7 @@ fun SourcesScreen() {
             }
         }
     }
-    if (byLink) InputDialog(stringResource(R.string.import_link), label = "https://", confirm = stringResource(R.string.download), onDismiss = { byLink = false }) { u -> if (u.isNotBlank()) run { importMessage(context, app.sources.importUrl(u)) } }
+    if (byLink) InputDialog(stringResource(R.string.import_link), label = "https://", confirm = stringResource(R.string.download), onDismiss = { byLink = false }) { u -> if (u.isNotBlank()) WebWorker.start(context, u.trim()) }
     if (addFeed) InputDialog(stringResource(R.string.add_catalog), label = stringResource(R.string.catalog_address), confirm = stringResource(R.string.add), onDismiss = { addFeed = false }) { u -> if (u.isNotBlank()) run { app.sources.addFeed(u); null } }
 }
 

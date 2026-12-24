@@ -69,6 +69,15 @@ import java.text.DateFormat
 import java.time.LocalDate
 import java.util.Date
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.runtime.produceState
+import app.anre.core.Suggestion
+import app.anre.core.Taste
+import app.anre.core.TasteField
+import app.anre.core.Traits
+import app.anre.reader.previousInSeries
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 fun List<Session>.stats() = ReadingStats(map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) })
 
@@ -113,6 +122,7 @@ fun HomeScreen() {
     var arrange by remember { mutableStateOf(false) }
     val books = all ?: return
     val stats = remember(sessions) { sessions.stats() }
+    val forYou by produceState(emptyList<Pair<Book, Suggestion>>(), books) { value = withContext(Dispatchers.Default) { forYou(books) } }
     val wpm = remember(sessions) { ReadingStats.wordsPerMinute(sessions.map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
 
     TabScreen(stringResource(R.string.app_name), actions = { AddButton() }) { m ->
@@ -124,6 +134,9 @@ fun HomeScreen() {
             books.firstOrNull { it.openedAt != null && it.status !in setOf(BookStatus.FINISHED, BookStatus.DROPPED) }?.let { b ->
                 item { Current(b, wpm) }
             }
+            if (s.backupFolder.isNotEmpty() && s.backupFailed) item {
+                ActionRow(stringResource(R.string.auto_backup_failed), stringResource(R.string.auto_backup_failed_hint), Icons.Default.Warning) { nav.tab(4) }
+            }
             item { Counts(books) }
             item {
                 FilledTonalButton({ picking = true }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), shape = RoundedCornerShape(16.dp)) {
@@ -131,7 +144,8 @@ fun HomeScreen() {
                 }
             }
             item { ScanBar() }
-            for (block in s.home.filter { it !in s.hiddenHome }) when (block) {
+            for (block in s.homeBlocks.filter { it !in s.hiddenHome }) when (block) {
+                HomeBlock.FOR_YOU -> shelf(R.string.home_for_you, forYou.map { it.first }, null, { b -> forYou.first { it.first.id == b.id }.second.let { s -> stringResource(reasonLabel(s.field), if (s.field == TasteField.AUTHOR) s.because else s.value, s.because) } }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.RECENT -> shelf(R.string.home_recent, books.filter { it.openedAt != null }.take(12), { nav.library(LibraryFilter()) }) { nav.read(it.id) }
                 HomeBlock.ADDED -> shelf(R.string.home_added, books.sortedByDescending { it.addedAt }.take(12), { nav.library(LibraryFilter(sort = SortBy.ADDED)) }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.PLANNED -> shelf(R.string.home_planned, books.filter { it.status == BookStatus.PLANNED }.take(12), { nav.library(LibraryFilter(BookStatus.PLANNED)) }) { nav.open(Route.Card(it.id)) }
@@ -164,20 +178,50 @@ fun HomeScreen() {
     if (picking) PickSheet(books, wpm) { picking = false }
     if (arrange) Sheet({ arrange = false }) {
         Section(stringResource(R.string.arrange_home))
-        s.home.forEachIndexed { i, b ->
+        s.homeBlocks.forEachIndexed { i, b ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     SwitchRow(stringResource(homeLabel(b)), b !in s.hiddenHome) { on -> app.update { it.copy(hiddenHome = if (on) it.hiddenHome - b else it.hiddenHome + b) } }
                 }
-                fun move(d: Int) = app.update { st -> st.copy(home = st.home.toMutableList().apply { val from = indexOf(b); add((from + d).coerceIn(0, lastIndex), removeAt(from)) }) }
+                fun move(d: Int) = app.update { st -> st.copy(home = st.homeBlocks.toMutableList().apply { val from = indexOf(b); add((from + d).coerceIn(0, lastIndex), removeAt(from)) }) }
                 IconAction(Icons.Default.ArrowUpward, R.string.move_up, enabled = i > 0) { move(-1) }
-                IconAction(Icons.Default.ArrowDownward, R.string.move_down, enabled = i < s.home.lastIndex) { move(1) }
+                IconAction(Icons.Default.ArrowDownward, R.string.move_down, enabled = i < s.homeBlocks.lastIndex) { move(1) }
             }
         }
     }
 }
 
+private fun reasonLabel(f: TasteField) = when (f) {
+    TasteField.PAIRING -> R.string.same_pairing
+    TasteField.AUTHOR -> R.string.same_author
+    TasteField.FANDOM -> R.string.same_fandom
+    TasteField.TAG, TasteField.GENRE -> R.string.same_tag
+    TasteField.CHARACTER -> R.string.same_character
+}
+
+private fun Book.traits() = Traits(id, title, author, fandom, pairing, characters, tags, genre)
+
+/** Непрочитанное с полки, похожее на то, что понравилось. */
+fun forYou(books: List<Book>, limit: Int = 12): List<Pair<Book, Suggestion>> {
+    val read = books.mapNotNull { b ->
+        val like = when {
+            b.rating in 1..2 -> -1.0
+            b.rating > 3 || b.favorite || b.timesRead > 1 -> (if (b.rating == 5) 1.5 else 1.0) + (if (b.favorite) 0.5 else 0.0)
+            b.status == BookStatus.DROPPED -> -0.6
+            b.status == BookStatus.FINISHED -> 0.3
+            else -> return@mapNotNull null
+        }
+        b.traits() to like
+    }
+    val fresh = books.filter { it.status in setOf(BookStatus.NEW, BookStatus.PLANNED) && it.openedAt == null && it.problem.isEmpty() && it.rating == 0 }
+        // Третий том раньше первого никому не нужен.
+        .filter { b -> previousInSeries(books, b)?.let { it.status == BookStatus.FINISHED } ?: true }
+    val byId = fresh.associateBy { it.id }
+    return Taste.suggest(read, fresh.map { it.traits() }, limit).map { byId.getValue(it.id) to it }
+}
+
 private fun homeLabel(b: HomeBlock) = when (b) {
+    HomeBlock.FOR_YOU -> R.string.home_for_you
     HomeBlock.RECENT -> R.string.home_recent
     HomeBlock.UPDATES -> R.string.home_updates
     HomeBlock.FANDOMS -> R.string.fandoms
@@ -187,15 +231,16 @@ private fun homeLabel(b: HomeBlock) = when (b) {
     HomeBlock.STATS -> R.string.reading_today
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.shelf(title: Int, books: List<Book>, onAll: (() -> Unit)?, onOpen: (Book) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.shelf(title: Int, books: List<Book>, onAll: (() -> Unit)?, note: (@Composable (Book) -> String)? = null, onOpen: (Book) -> Unit) {
     if (books.isEmpty()) return
     item { ShelfTitle(stringResource(title), onAll) }
     item {
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             items(books, key = { it.id }) { b ->
                 Column(Modifier.width(112.dp).clickable { onOpen(b) }) {
-                    Cover(b, badges = true)
+                    Cover(b, Modifier.opens(b.id), badges = true)
                     BookTitle(b)
+                    if (note != null) Text(note(b), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -254,13 +299,14 @@ private fun Current(b: Book, wpm: Int) {
     // Пейзаж тёмный при любой теме, поэтому и надписи на нём всегда светлые.
     val ink = if (plain) Color.Black else Color(0xFFF4F0E8)
     val soft = if (plain) Color.Black else Color(0xFFC9C5CF)
-    val gold = if (plain) Color.Black else Gold
+    val tint = rememberCoverColors(b)
+    val gold = if (plain) Color.Black else tint?.let { Color(it.accent) } ?: Gold
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(24.dp))
-            .then(if (plain) Modifier.border(1.dp, Color.Black, RoundedCornerShape(24.dp)) else Modifier.nightLandscape()).clickable { nav.read(b.id) },
+            .then(if (plain) Modifier.border(1.dp, Color.Black, RoundedCornerShape(24.dp)) else Modifier.nightLandscape(tint)).clickable { nav.read(b.id) },
     ) {
         Row(Modifier.padding(18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Cover(b, Modifier.width(98.dp))
+            Cover(b, Modifier.width(98.dp).opens(b.id))
             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.reading_now).uppercase(), Modifier.padding(bottom = 6.dp), color = gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text(b.title, color = ink, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)

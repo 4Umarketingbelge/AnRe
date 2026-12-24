@@ -142,6 +142,7 @@ object FanDetector {
         add(Field.OTHER, "автор|авторы|author|беты|бета|размер|кол-во частей|количество частей|направленность|описание|summary|примечания|примечания автора|notes|посвящение|публикация на других ресурсах|archive warning|archive warnings|language|language|stats|words|published|updated|completed|series|collections|warnings|предупреждения|предупреждение|саммари|аннотация|дисклеймер|disclaimer|переводчик|оригинальный текст")
     }
     private val LABEL = Regex("(?:^|(?<=[\\s.;]))(" + LABELS.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) } + ")\\s*:", RegexOption.IGNORE_CASE)
+    fun isLabel(s: String) = s.lowercase() in LABELS
     private val KINDS = setOf("f/f", "m/m", "f/m", "gen", "multi", "other", "джен", "гет", "слэш", "фемслэш", "слеш")
 
     private fun header(lines: List<String>): Map<Field, String> {

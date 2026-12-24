@@ -338,6 +338,7 @@ fun SettingsScreen() {
                 Section(stringResource(R.string.appearance))
                 Choice(ThemeMode.entries, { it == s.themeMode }, { stringResource(when (it) { ThemeMode.SYSTEM -> R.string.mode_system; ThemeMode.LIGHT -> R.string.mode_light; ThemeMode.DARK -> R.string.mode_dark }) }) { v -> set { it.copy(themeMode = v) } }
                 SwitchRow(stringResource(R.string.eink), s.eink, stringResource(R.string.eink_hint)) { v -> set { it.copy(eink = v) } }
+                SwitchRow(stringResource(R.string.cover_colors), s.coverColors, stringResource(R.string.cover_colors_hint), enabled = !s.eink) { v -> set { it.copy(coverColors = v) } }
                 ActionRow(stringResource(R.string.page_style), stringResource(R.string.page_style_hint)) { style = true }
                 SwitchRow(stringResource(R.string.schedule), s.schedule, stringResource(R.string.schedule_hint, clock(s.nightFrom), clock(s.dayFrom))) { v -> set { it.copy(schedule = v, night = false) } }
                 if (s.schedule) {
@@ -427,6 +428,7 @@ fun SettingsScreen() {
                 fun name(kind: String) = "AnRe-$kind-${java.time.LocalDate.now()}.zip"
                 ActionRow(stringResource(R.string.backup_full), stringResource(R.string.backup_full_hint)) { exporting = true; saveBackup.launch(name("full")) }
                 ActionRow(stringResource(R.string.backup_marks), stringResource(R.string.backup_marks_hint)) { exporting = false; saveBackup.launch(name("notes")) }
+                AutoBackup(s)
                 ActionRow(stringResource(R.string.restore), stringResource(R.string.restore_hint)) { openBackup.launch(arrayOf("application/zip", "application/octet-stream")) }
             }
             item {
@@ -482,6 +484,45 @@ fun SettingsScreen() {
             Text(stringResource(R.string.developer, DEVELOPER), Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.licenses)); Text(text, style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+/** Копия сама собой: читатель выбирает папку один раз. Первая копия делается сразу, чтобы было видно, что всё работает. */
+@Composable
+private fun AutoBackup(s: AppSettings) {
+    val context = LocalContext.current
+    val app = context.app
+    var busy by remember { mutableStateOf(false) }
+    fun make() { busy = true; app.scope.launch { try { app.backup.auto() } finally { busy = false } } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) app.scope.launch {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            app.settings.updateData { it.copy(backupFolder = uri.toString(), backupFailed = false) }
+            make()
+        }
+    }
+    val on = s.backupFolder.isNotEmpty()
+    SwitchRow(stringResource(R.string.auto_backup), on, stringResource(R.string.auto_backup_hint)) { v ->
+        if (v) runCatching { pick.launch(null) } else app.update { it.copy(backupFolder = "", backupFailed = false) }
+    }
+    if (!on) return
+    val state = when {
+        busy -> stringResource(R.string.auto_backup_busy)
+        s.backupFailed -> stringResource(R.string.auto_backup_failed)
+        s.backupAt > 0 -> stringResource(R.string.auto_backup_last, date(s.backupAt))
+        else -> ""
+    }
+    Text(
+        listOf(s.backupFolder.toUri().lastPathSegment.orEmpty().substringAfterLast(':'), state).filter { it.isNotBlank() }.joinToString("\n"),
+        Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
+        color = if (s.backupFailed && !busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Choice(listOf(1, 7, 30), { it == s.backupDays }, { stringResource(when (it) { 1 -> R.string.every_day; 7 -> R.string.every_week; else -> R.string.every_month }) }) { v -> app.update { it.copy(backupDays = v) } }
+    SwitchRow(stringResource(R.string.auto_backup_books), s.backupBooks, stringResource(R.string.auto_backup_books_hint)) { v -> app.update { it.copy(backupBooks = v) } }
+    SliderRow(stringResource(R.string.auto_backup_keep), s.backupKeep.toFloat(), 1f..20f, s.backupKeep.toString()) { v -> app.update { it.copy(backupKeep = v.toInt()) } }
+    FlowRow(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
+        OutlinedButton({ make() }, enabled = !busy) { Text(stringResource(R.string.auto_backup_now)) }
+        TextButton({ runCatching { pick.launch(s.backupFolder.toUri()) } }) { Text(stringResource(R.string.other_folder)) }
     }
 }
 

@@ -46,6 +46,26 @@ import app.anre.data.BookFiles
 import app.anre.reader.Fonts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
+import app.anre.core.CoverColors
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import app.anre.LocalNav
 
 /** Предел — по памяти, а не по числу обложек: на слабом телефоне большая библиотека не должна её исчерпать. */
 private val covers = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 10).coerceAtMost(48L * 1024 * 1024).toInt()) {
@@ -71,6 +91,56 @@ fun Cover(book: Book, modifier: Modifier = Modifier, badges: Boolean = false) {
         val b = bitmap
         if (b == null) DrawnCover(book.title) else Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (badges) Badges(book)
+    }
+}
+
+/** Цвета обложки; null — ещё не посчитаны или отключены. */
+@Composable
+fun rememberCoverColors(book: Book): CoverColors? {
+    val app = LocalContext.current.app
+    val s = LocalSettings.current
+    if (!s.coverColors || s.eink) return null
+    val key = "${book.id}:${book.cover}"
+    val colors by produceState(palettes.get(key), key) {
+        value = palettes.get(key) ?: withContext(Dispatchers.IO) {
+            if (book.cover == 0L) TONES[(book.title.hashCode() and 0x7FFFFFFF) % TONES.size].let { (a, b) -> CoverColors.of(intArrayOf(a.toArgb(), a.toArgb(), b.toArgb(), CoverGold.toArgb())) }
+            else runCatching {
+                val b = covers.get(key) ?: BookFiles.decode(app.files.cover(book.id), 120) ?: return@runCatching null
+                val small = Bitmap.createScaledBitmap(b, 24, 36, true).let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
+                CoverColors.of(IntArray(24 * 36).also { small.getPixels(it, 0, 24, 0, 0, 24, 36) })
+            }.getOrNull()
+        }?.also { palettes.put(key, it) }
+    }
+    return colors
+}
+private val palettes = LruCache<String, CoverColors>(300)
+
+/** Книга раскрывается из своей обложки: обложка вырастает до целого экрана и отворачивается, как крышка переплёта. */
+@Composable
+fun OpeningCover(id: String, from: Rect?, onDone: () -> Unit) {
+    val app = LocalContext.current.app
+    val book by produceState<Book?>(null, id) { value = app.dao.book(id) ?: run { onDone(); null } }
+    val b = book ?: return
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(b) { t.animateTo(1f, tween(560, easing = FastOutSlowInEasing)); onDone() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val start = from ?: Rect(Offset(w * 0.3f, h * 0.3f), Size(w * 0.4f, w * 0.58f))
+        val grow = (t.value / 0.5f).coerceAtMost(1f)
+        val turn = ((t.value - 0.5f) / 0.5f).coerceAtLeast(0f)
+        val r = lerp(start, Rect(0f, 0f, w, h), grow)
+        Box(
+            Modifier.offset { IntOffset(r.left.toInt(), r.top.toInt()) }.size(with(LocalDensity.current) { DpSize(r.width.toDp(), r.height.toDp()) }).graphicsLayer {
+                transformOrigin = TransformOrigin(0f, 0.5f)
+                cameraDistance = 26 * density
+                rotationY = -100f * turn
+                alpha = 1f - (turn - 0.7f).coerceAtLeast(0f) / 0.3f
+            },
+        ) {
+            val bitmap = covers.get("${b.id}:${b.cover}")
+            if (bitmap == null) DrawnCover(b.title) else Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
     }
 }
 
@@ -133,10 +203,11 @@ private fun DrawnCover(title: String) {
 }
 
 /** Ночной пейзаж за карточкой текущей книги: горы, лес и луна. Рисуется кодом и не занимает места в приложении. */
-fun Modifier.nightLandscape(): Modifier = drawWithCache {
+fun Modifier.nightLandscape(tint: CoverColors? = null): Modifier = drawWithCache {
+    fun toned(plain: Long, to: Int?, part: Float) = if (to == null) Color(plain) else lerp(Color(plain), Color(to), part)
     val w = size.width
     val h = size.height
-    val sky = Brush.linearGradient(listOf(Color(0xFF1C2036), Color(0xFF2B2643), Color(0xFF59444F)), Offset(0f, h * 0.5f), Offset(w, h * 0.25f))
+    val sky = Brush.linearGradient(listOf(toned(0xFF1C2036, tint?.deep, 0.85f), toned(0xFF2B2643, tint?.mid, 0.65f), toned(0xFF59444F, tint?.mid, 0.9f)), Offset(0f, h * 0.5f), Offset(w, h * 0.25f))
     val random = java.util.Random(11)
     val stars = List(46) { Offset(random.nextFloat() * w, random.nextFloat() * h * 0.6f) }
     val moon = Offset(w * 0.895f, h * 0.11f)
@@ -166,8 +237,15 @@ fun Modifier.nightLandscape(): Modifier = drawWithCache {
         drawCircle(glow, w * 0.2f, moon)
         drawCircle(Color(0xFFB79C70), w * 0.035f, moon)
         drawCircle(Color(0x55E8C988), w * 0.046f, moon, style = Stroke(density))
-        drawPath(far, Color(0xFF262441))
-        drawPath(near, Color(0xFF1D1D36))
-        drawPath(forest, Color(0xFF141628))
+        drawPath(far, toned(0xFF262441, tint?.deep, 0.75f))
+        drawPath(near, toned(0xFF1D1D36, tint?.deep, 0.6f))
+        drawPath(forest, toned(0xFF141628, tint?.deep, 0.35f))
     }
+}
+
+/** Запоминает место обложки на экране: отсюда книга раскроется. */
+@Composable
+fun Modifier.opens(id: String): Modifier {
+    val nav = LocalNav.current
+    return onGloballyPositioned { nav.coverAt[id] = it.boundsInWindow() }
 }
