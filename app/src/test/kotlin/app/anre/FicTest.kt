@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
@@ -213,8 +214,10 @@ class FicTest : UiTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Опции")
             rule.onNodeWithText("Опции").performClick(); await("Оформление")
-            for ((i, t) in listOf("Напоминать сюжет после перерыва", "Распознавать фандом", "Обновление AnRe").withIndex()) {
-                seek(t); shot("48-options-$i")
+            for ((i, t) in listOf("Чтение" to "Напоминать сюжет после перерыва", "Книги и папки" to "Перенос из Moon+ Reader", "Обновление AnRe" to "Пробные версии").withIndex()) {
+                rule.onNodeWithText(t.first).performScrollTo().performClick()
+                seek(t.second); shot("48-options-$i")
+                rule.onNodeWithContentDescription("Назад").performClick(); await("Найти настройку")
             }
         }
     }

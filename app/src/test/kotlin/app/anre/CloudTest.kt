@@ -150,7 +150,7 @@ class CloudTest : UiTest() {
         settings { it.copy(network = true, clouds = listOf(CloudFolder(link, "Мои книги"))) }
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Опции")
-            rule.onNodeWithText("Опции").performClick(); await("Оформление")
+            rule.onNodeWithText("Опции").performClick(); await("Книги и папки"); rule.onNodeWithText("Книги и папки").performClick(); await("Мои книги")
             seek("Распознавать фандом"); shot("54-cloud-options")
         }
         runBlocking { assertEquals("Мои книги", app.settings.data.first().clouds.single().title) }

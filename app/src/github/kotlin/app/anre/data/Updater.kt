@@ -27,9 +27,9 @@ class UpdateRejected(val closed: Boolean) : IOException(if (closed) "folder is c
 class Updater(private val context: Context, private val http: Http) {
     private val dir get() = File(context.cacheDir, "update").apply { mkdirs() }
 
-    /** null — установлена последняя версия. Пустой [link] — страница проекта. */
-    suspend fun check(link: String): AppRelease? {
-        if (link.isBlank()) return latest()
+    /** null — установлена последняя версия. Пустой [link] — страница проекта. С [beta] годятся и пробные версии; в папке на Диске они не различаются. */
+    suspend fun check(link: String, beta: Boolean): AppRelease? {
+        if (link.isBlank()) return latest(beta)
         val id = DriveFolder.id(link) ?: throw BadAddress()
         val page = File(dir, "list.html")
         try {
@@ -40,12 +40,12 @@ class Updater(private val context: Context, private val http: Http) {
         } finally { page.delete() }
     }
 
-    private suspend fun latest(): AppRelease? {
+    private suspend fun latest(beta: Boolean): AppRelease? {
         val page = File(dir, "latest.json")
         try {
             // Закрытый проект для посторонних выглядит несуществующим.
-            try { http.get(Releases.LATEST, page, 4L * 1024 * 1024) } catch (e: HttpError) { throw if (e.code == 404) UpdateRejected(true) else e }
-            return try { Releases.newest(page.readText(), BuildConfig.VERSION_CODE) } catch (e: IllegalArgumentException) { throw IOException("bad answer", e) }
+            try { http.get(if (beta) Releases.ALL else Releases.LATEST, page, 4L * 1024 * 1024) } catch (e: HttpError) { throw if (e.code == 404) UpdateRejected(true) else e }
+            return try { page.readText().let { if (beta) Releases.newestOf(it, BuildConfig.VERSION_CODE) else Releases.newest(it, BuildConfig.VERSION_CODE) } } catch (e: IllegalArgumentException) { throw IOException("bad answer", e) }
         } finally { page.delete() }
     }
 

@@ -86,7 +86,9 @@ class RecallTest : UiTest() {
         val b = importBook()
         runBlocking { app.dao.save(Note("h", b.id, NoteKind.HIGHLIGHT, 1, 2, 7, 0, 30, "Снег шёл весь вечер, и дорога пропала", "", 1000)) }
         ActivityScenario.launch(MainActivity::class.java).use {
-            await("Книги"); seek("Цитата дня"); seek("«Снег шёл весь вечер, и дорога пропала»"); shot("66-quote")
+            await("Книги"); seek("Цитата дня"); seek("«Снег шёл весь вечер, и дорога пропала»")
+            // Карточка нажимается, только когда нашлась книга.
+            await(" · Свет маяка"); shot("66-quote")
             rule.onNodeWithText("«Снег шёл весь вечер, и дорога пропала»").performClick()
             await("Абзац 3.7.")
         }

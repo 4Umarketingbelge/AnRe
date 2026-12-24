@@ -46,6 +46,7 @@ class StoreShots : UiTest() {
     private fun text(s: Shelf) = javaClass.getResource("/store/${s.lang}.txt")!!.readText().trim().lines()
 
     private fun fill(s: Shelf): Book = runBlocking {
+        app.settings.updateData { it.copy(backupAsked = true) }
         val lines = text(s)
         val chapter = if (s.lang == "ru") "Глава" else "Chapter"
         fun book(title: String, first: String, last: String) = buildString {

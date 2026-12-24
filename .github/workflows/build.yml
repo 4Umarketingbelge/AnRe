@@ -77,6 +77,7 @@ jobs:
           path: app/build/outputs/bundle/playRelease/*.aab
 
   # Отсюда приложение берёт обновления. Выкладываем только подписанные сборки, прошедшие тесты.
+  # Каждая сборка выходит пробной; стабильной её делает stable.yml, тот же файл APK без пересборки.
   release:
     name: Выпуск
     needs: [test, apk]
@@ -96,12 +97,12 @@ jobs:
         with:
           name: AnRe-apk
           path: out
-      - name: Выложить новую версию
+      - name: Выложить пробную версию
         if: env.SIGNED == 'true'
         run: |
           apk=$(ls out/AnRe-*.apk)
           name=$(basename "$apk" .apk)
-          gh release create "$name" "$apk" --target "$GITHUB_SHA" --title "$name" --notes-file CHANGES.md --latest
+          gh release create "$name" "$apk" --target "$GITHUB_SHA" --title "$name" --notes-file CHANGES.md --prerelease
 
   drive:
     name: Google Диск

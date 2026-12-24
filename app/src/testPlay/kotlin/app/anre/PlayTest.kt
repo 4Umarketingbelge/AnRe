@@ -4,6 +4,8 @@ import android.content.pm.PackageManager
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
+import app.anre.ui.SettingsPart
+import app.anre.ui.findOptions
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -26,13 +28,23 @@ class PlayTest : UiTest() {
         assertTrue(app.assets.list("licenses").orEmpty().none { "GPL" in app.assets.open("licenses/$it").bufferedReader().readText() })
     }
 
-    @Test fun optionsDoNotOfferUpdates() {
+    @Test fun hasNoGifts() = runBlocking<Unit> {
+        app.addGifts()
+        assertEquals(emptyList(), app.dao.allBooks())
+    }
+
+    @Test fun searchDoesNotFindUpdates() {
+        assertTrue(findOptions("обновлять автоматически") { app.getString(it) }.none { it.part == SettingsPart.UPDATES })
+    }
+
+    @Test fun optionsOfferNeitherUpdatesNorDonations() {
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Опции")
             rule.onNodeWithText("Опции").performClick(); await("Оформление")
-            seek("Перенос из Moon+ Reader")
-            seek("Политика конфиденциальности")
             assertFalse(shown("Обновление AnRe"))
+            seek("Политика конфиденциальности")
+            seek("Разработчик")
+            assertFalse(shown("Поблагодарить"))
         }
     }
 }

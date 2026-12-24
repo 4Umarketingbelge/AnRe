@@ -163,6 +163,8 @@ data class AppSettings(
     /** Циклы, которые читаются подряд, как одна книга. */
     val joined: Set<String> = emptySet(),
     val folders: List<String> = emptyList(),
+    /** Книги, вложенные в приложение, уже побывали на полке. */
+    val giftsAdded: Boolean = false,
     /** Переносить найденные в папках книги в библиотеку, не дожидаясь первого открытия. */
     val keepCopies: Boolean = true,
     /** Узнавать фандом, пейринг, рейтинг и статус фанфиков при добавлении. */
@@ -184,6 +186,8 @@ data class AppSettings(
     // Автоматическая копия
     /** Папка для копий; пусто — выключено. */
     val backupFolder: String = "",
+    /** Читатель отказался от предложения на главной. */
+    val backupAsked: Boolean = false,
     val backupDays: Int = 7,
     val backupKeep: Int = 5,
     val backupBooks: Boolean = false,
@@ -198,6 +202,8 @@ data class AppSettings(
     val syncProblem: String = "",
     // Новые версии приложения
     val autoUpdate: Boolean = false,
+    /** Получать и пробные версии, а не только стабильные. */
+    val betaUpdates: Boolean = false,
     /** Папка Google Диска вместо страницы проекта. */
     val updateFolder: String = "",
     /** Громкость звуков для чтения. */

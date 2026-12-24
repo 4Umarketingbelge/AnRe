@@ -1,5 +1,8 @@
 package app.anre
 
+import java.io.IOException
+import app.anre.data.ImportResult
+import app.anre.core.BookError
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -44,7 +47,7 @@ import app.anre.data.Sync
 import app.anre.data.Audiobooks
 import app.anre.data.LanShare
 
-class AnreApp : Application(), Configuration.Provider {
+open class AnreApp : Application(), Configuration.Provider {
     // WorkManager поднимается при первом обращении, а не на каждом запуске.
     override val workManagerConfiguration get() = Configuration.Builder().build()
 
@@ -99,6 +102,7 @@ class AnreApp : Application(), Configuration.Provider {
         CrashLog.install(this)
         scope.launch(Dispatchers.IO) {
             files.cleanUp()
+            if (withGifts) addGifts()
             if (dao.nextToPrepare(0) != null || library.needsIndex()) PrepareWorker.start(this@AnreApp)
         }
         scope.launch { watchForUpdates(this@AnreApp) }
@@ -110,6 +114,25 @@ class AnreApp : Application(), Configuration.Provider {
             settings.data.map { Pair(it.backupFolder, it.backupDays) }.distinctUntilChanged()
                 .collect { (folder, days) -> BackupWorker.schedule(this@AnreApp, folder, days) }
         }
+    }
+
+    /** В проверках полка должна быть пустой, пока её не наполнит сама проверка. */
+    protected open val withGifts = true
+
+    /** Книги автора приложения ставятся на полку один раз: удалённые больше не возвращаются. В сборке без папки books делать нечего. */
+    suspend fun addGifts() {
+        val names = assets.list("books").orEmpty()
+        if (names.isEmpty() || settings.data.first().giftsAdded) return
+        // С конца: последней встаёт первая книга цикла, и среди новых она окажется впереди.
+        val results = names.sortedDescending().flatMap { name ->
+            val temp = files.temp()
+            try {
+                assets.open("books/$name").use { i -> temp.outputStream().use { i.copyTo(it) } }
+                library.import(temp, name)
+            } catch (e: IOException) { listOf(ImportResult.Failed(name, BookError.DAMAGED)) } finally { temp.delete() }
+        }
+        // Не хватило места — попробуем при следующем запуске; уже добавленные узнаются как дубликаты.
+        if (results.none { it is ImportResult.Failed }) settings.updateData { it.copy(giftsAdded = true) }
     }
 
     suspend fun statsEnabled() = settings.data.first().stats
