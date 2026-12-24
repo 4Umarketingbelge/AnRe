@@ -1,0 +1,294 @@
+package app.anre.ui
+
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.anre.LocalNav
+import app.anre.R
+import app.anre.Route
+import app.anre.app
+import app.anre.core.Anchor
+import app.anre.core.ReadingStats
+import app.anre.core.SessionInfo
+import app.anre.data.Book
+import app.anre.data.BookStatus
+import app.anre.data.HomeBlock
+import app.anre.data.ImportResult
+import app.anre.data.Session
+import app.anre.reader.Sheet
+import app.anre.reader.nextInSeries
+import java.text.DateFormat
+import java.time.LocalDate
+import java.util.Date
+import kotlinx.coroutines.launch
+
+fun List<Session>.stats() = ReadingStats(map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) })
+
+fun importMessage(context: Context, r: List<ImportResult>): String {
+    val added = r.count { it is ImportResult.Added }
+    val same = r.count { it is ImportResult.Duplicate }
+    val failed = r.filterIsInstance<ImportResult.Failed>()
+    return listOfNotNull(
+        if (added > 0) context.resources.getQuantityString(R.plurals.books_added, added, added) else null,
+        if (same > 0) context.getString(R.string.already_have, same) else null,
+        failed.singleOrNull()?.let { "${it.name}: ${context.getString(errorLabel(it.error))}" } ?: if (failed.isNotEmpty()) context.getString(R.string.not_imported, failed.size) else null,
+    ).joinToString(". ").ifEmpty { context.getString(R.string.nothing_found) }
+}
+
+/** Выбор файлов через системное окно: доступ ко всей памяти приложению не нужен. */
+@Composable
+fun rememberImporter(): () -> Unit {
+    val context = LocalContext.current
+    val app = context.app
+    val snackbar = LocalSnackbar.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) app.scope.launch {
+            val r = uris.flatMap { app.library.import(it) }
+            snackbar.showSnackbar(importMessage(context, r))
+        }
+    }
+    return { launcher.launch(arrayOf("*/*")) }
+}
+
+fun date(ms: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
+
+@Composable
+fun HomeScreen() {
+    val app = LocalContext.current.app
+    val nav = LocalNav.current
+    val s = LocalSettings.current
+    val all by app.books.collectAsState(null)
+    val sessions by app.dao.sessions().collectAsState(emptyList())
+    val add = rememberImporter()
+    val folder = rememberFolderPicker()
+    var picking by remember { mutableStateOf(false) }
+    var arrange by remember { mutableStateOf(false) }
+    val books = all ?: return
+    val stats = remember(sessions) { sessions.stats() }
+    val wpm = remember(sessions) { ReadingStats.wordsPerMinute(sessions.map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
+
+    TabScreen(stringResource(R.string.app_name), actions = { AddButton() }) { m ->
+        if (books.isEmpty()) {
+            Column(m) { ScanBar(); Box(Modifier.fillMaxSize(), Alignment.Center) { EmptyLibrary(add, folder) } }
+            return@TabScreen
+        }
+        LazyColumn(m, contentPadding = PaddingValues(bottom = 24.dp)) {
+            books.firstOrNull { it.openedAt != null && it.status !in setOf(BookStatus.FINISHED, BookStatus.DROPPED) }?.let { b ->
+                item { Current(b, wpm) }
+            }
+            item { Counts(books) }
+            item {
+                FilledTonalButton({ picking = true }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Icons.Default.AutoAwesome, null, Modifier.padding(end = 8.dp)); Text(stringResource(R.string.what_to_read))
+                }
+            }
+            item { ScanBar() }
+            for (block in s.home.filter { it !in s.hiddenHome }) when (block) {
+                HomeBlock.RECENT -> shelf(R.string.home_recent, books.filter { it.openedAt != null }.take(12), { nav.library(LibraryFilter()) }) { nav.read(it.id) }
+                HomeBlock.ADDED -> shelf(R.string.home_added, books.sortedByDescending { it.addedAt }.take(12), { nav.library(LibraryFilter(sort = SortBy.ADDED)) }) { nav.open(Route.Card(it.id)) }
+                HomeBlock.PLANNED -> shelf(R.string.home_planned, books.filter { it.status == BookStatus.PLANNED }.take(12), { nav.library(LibraryFilter(BookStatus.PLANNED)) }) { nav.open(Route.Card(it.id)) }
+                HomeBlock.FANDOMS -> item { FandomStrip(books) }
+                HomeBlock.SERIES -> shelf(R.string.home_series, books.filter { it.status == BookStatus.FINISHED }.mapNotNull { nextInSeries(books, it) }.filter { it.openedAt == null }.distinctBy { it.id }.take(12), null) { nav.open(Route.Card(it.id)) }
+                HomeBlock.UPDATES -> {
+                    val fresh = books.filter { it.pending || it.newChapters > 0 }
+                    if (fresh.isNotEmpty()) {
+                        item { ShelfTitle(stringResource(R.string.home_updates)) }
+                        items(fresh, key = { "u" + it.id }) { UpdateRow(it) }
+                    }
+                }
+                HomeBlock.STATS -> if (s.stats) item {
+                    val today = LocalDate.now()
+                    val minutes = ((stats.byDay[today] ?: 0) / 60_000).toInt()
+                    ShelfTitle(stringResource(R.string.reading_today)) { nav.tab(3) }
+                    Card({ nav.tab(3) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.today_of_goal, duration(minutes), duration(s.goalMinutes)))
+                            LinearProgressIndicator({ (minutes.toFloat() / s.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+                            val streak = stats.streak(today)
+                            if (streak > 0) Hint(pluralStringResource(R.plurals.streak, streak, streak))
+                        }
+                    }
+                }
+            }
+            item { TextButton({ arrange = true }, Modifier.padding(start = 8.dp, top = 16.dp)) { Icon(Icons.Default.Dashboard, null, Modifier.padding(end = 8.dp)); Text(stringResource(R.string.arrange_home)) } }
+        }
+    }
+    if (picking) PickSheet(books, wpm) { picking = false }
+    if (arrange) Sheet({ arrange = false }) {
+        Section(stringResource(R.string.arrange_home))
+        s.home.forEachIndexed { i, b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SwitchRow(stringResource(homeLabel(b)), b !in s.hiddenHome) { on -> app.update { it.copy(hiddenHome = if (on) it.hiddenHome - b else it.hiddenHome + b) } }
+                }
+                fun move(d: Int) = app.update { st -> st.copy(home = st.home.toMutableList().apply { val from = indexOf(b); add((from + d).coerceIn(0, lastIndex), removeAt(from)) }) }
+                IconAction(Icons.Default.ArrowUpward, R.string.move_up, enabled = i > 0) { move(-1) }
+                IconAction(Icons.Default.ArrowDownward, R.string.move_down, enabled = i < s.home.lastIndex) { move(1) }
+            }
+        }
+    }
+}
+
+private fun homeLabel(b: HomeBlock) = when (b) {
+    HomeBlock.RECENT -> R.string.home_recent
+    HomeBlock.UPDATES -> R.string.home_updates
+    HomeBlock.FANDOMS -> R.string.fandoms
+    HomeBlock.SERIES -> R.string.home_series
+    HomeBlock.PLANNED -> R.string.home_planned
+    HomeBlock.ADDED -> R.string.home_added
+    HomeBlock.STATS -> R.string.reading_today
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.shelf(title: Int, books: List<Book>, onAll: (() -> Unit)?, onOpen: (Book) -> Unit) {
+    if (books.isEmpty()) return
+    item { ShelfTitle(stringResource(title), onAll) }
+    item {
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            items(books, key = { it.id }) { b ->
+                Column(Modifier.width(112.dp).clickable { onOpen(b) }) {
+                    Cover(b, badges = true)
+                    BookTitle(b)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BookTitle(b: Book) {
+    Text(b.title, Modifier.padding(top = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+    if (b.author.isNotBlank()) Text(b.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+fun EmptyLibrary(files: () -> Unit, folder: () -> Unit) = Empty(stringResource(R.string.empty_library), stringResource(R.string.empty_library_hint)) {
+    Button(folder) { Text(stringResource(R.string.add_whole_folder)) }
+    OutlinedButton(files) { Text(stringResource(R.string.pick_files)) }
+}
+
+/** Сколько книг всего, в чтении и прочитано. Касание открывает соответствующую полку. */
+@Composable
+private fun Counts(books: List<Book>) {
+    val nav = LocalNav.current
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), RoundedCornerShape(18.dp), MaterialTheme.colorScheme.surfaceContainer) {
+        Row {
+            @Composable fun Count(n: Int, label: Int, filter: LibraryFilter) = Column(
+                Modifier.weight(1f).clickable { nav.library(filter) }.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(n.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Count(books.size, R.string.count_all, LibraryFilter())
+            Count(books.count { it.status == BookStatus.READING }, R.string.status_reading, LibraryFilter(BookStatus.READING))
+            Count(books.count { it.status == BookStatus.FINISHED }, R.string.status_finished, LibraryFilter(BookStatus.FINISHED))
+        }
+    }
+}
+
+/** Главная карточка: одно касание — и книга открыта на том же месте. */
+@Composable
+private fun Current(b: Book, wpm: Int) {
+    val nav = LocalNav.current
+    val app = LocalContext.current.app
+    var left by remember(b.id) { mutableStateOf<Int?>(null) }
+    androidx.compose.runtime.LaunchedEffect(b.id, b.progress, b.ready) {
+        left = if (b.bookFormat.isPaged || !b.ready) null else runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val chapters = app.files.index(app.files.content(b.id)).chapters
+                val total = chapters.sumOf { it.chars }
+                val end = chapters.take(b.chapter + 1).sumOf { it.chars }
+                val c = chapters.getOrNull(b.chapter) ?: return@withContext 0
+                if (c.chars == 0) 0 else (((end - b.progress * total) / c.chars).coerceIn(0f, 1f) * c.words).toInt()
+            }
+        }.getOrNull()
+    }
+    val plain = LocalSettings.current.eink
+    // Пейзаж тёмный при любой теме, поэтому и надписи на нём всегда светлые.
+    val ink = if (plain) Color.Black else Color(0xFFF4F0E8)
+    val soft = if (plain) Color.Black else Color(0xFFC9C5CF)
+    val gold = if (plain) Color.Black else Gold
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(24.dp))
+            .then(if (plain) Modifier.border(1.dp, Color.Black, RoundedCornerShape(24.dp)) else Modifier.nightLandscape()).clickable { nav.read(b.id) },
+    ) {
+        Row(Modifier.padding(18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            Cover(b, Modifier.width(98.dp))
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.reading_now).uppercase(), Modifier.padding(bottom = 6.dp), color = gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text(b.title, color = ink, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (b.author.isNotBlank()) Text(b.author, color = soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    LinearProgressIndicator({ b.progress }, Modifier.weight(1f), color = gold, trackColor = soft.copy(alpha = 0.35f))
+                    Text(percent(b.progress), color = ink, style = MaterialTheme.typography.labelLarge)
+                }
+                left?.let { Text(stringResource(R.string.time_left, duration(ReadingStats.minutesLeft(it, wpm)), duration(ReadingStats.minutesLeft(b.wordsLeft, wpm))), color = soft, style = MaterialTheme.typography.bodySmall) }
+                Button({ nav.read(b.id) }, Modifier.padding(top = 8.dp), colors = ButtonDefaults.buttonColors(gold, if (plain) Color.White else Color(0xFF2B2010))) { Text(stringResource(R.string.continue_reading)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateRow(b: Book) {
+    val nav = LocalNav.current
+    val app = LocalContext.current.app
+    Row(Modifier.fillMaxWidth().clickable { nav.open(Route.Card(b.id)) }.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Cover(b, Modifier.width(44.dp))
+        Column(Modifier.weight(1f)) {
+            Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Hint(if (b.pending) stringResource(R.string.text_changed) else pluralStringResource(R.plurals.new_chapters, b.newChapters, b.newChapters))
+        }
+        if (b.pending) TextButton({ nav.open(Route.Diff(b.id)) }) { Text(stringResource(R.string.compare)) }
+        else b.firstNewChapter?.let { c ->
+            TextButton({ app.scope.launch { app.dao.clearNew(b.id) }; nav.read(b.id, Anchor(c)) }) { Text(stringResource(R.string.read)) }
+        }
+    }
+}

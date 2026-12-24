@@ -1,0 +1,173 @@
+package app.anre.data
+
+import android.content.Context
+import android.net.Uri
+import androidx.datastore.core.DataStore
+import app.anre.core.BookError
+import app.anre.core.BookException
+import app.anre.core.BookParser
+import app.anre.core.copyLimited
+import app.anre.core.Limits
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+@Serializable
+data class BackupData(
+    val version: Int,
+    val createdAt: Long,
+    val withFiles: Boolean = true,
+    val books: List<Book>,
+    val notes: List<Note>,
+    val sessions: List<Session>,
+    val shelves: List<Shelf>,
+    val shelfBooks: List<ShelfBook>,
+    val rules: List<Rule>,
+    val feeds: List<FeedSource>,
+    val settings: AppSettings,
+)
+
+data class RestoreReport(val books: Int, val updated: Int, val notes: Int, val skipped: Int)
+
+/** Резервная копия — обычный незашифрованный ZIP: library.json, books/<id>/…, fonts/… */
+class Backup(private val context: Context, private val library: Library, private val settings: DataStore<AppSettings>) {
+    private val dao = library.dao
+    private val files = library.files
+
+    suspend fun export(uri: Uri, withFiles: Boolean) = withContext(Dispatchers.IO) {
+        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw BookException(BookError.DAMAGED)
+        out.use { export(it, withFiles) }
+    }
+
+    suspend fun export(out: OutputStream, withFiles: Boolean) = withContext(Dispatchers.IO) {
+        val data = BackupData(
+            version = 1,
+            createdAt = System.currentTimeMillis(), withFiles = withFiles, books = dao.allBooks(), notes = dao.allNotes(),
+            sessions = dao.allSessions(), shelves = dao.allShelves(), shelfBooks = dao.allShelfBooks(), rules = dao.allRules(),
+            feeds = dao.allFeeds(), settings = settings.data.first(),
+        )
+        ZipOutputStream(out.buffered()).use { zip ->
+            zip.putNextEntry(ZipEntry(MANIFEST))
+            zip.write(AppJson.encodeToString(BackupData.serializer(), data).encodeToByteArray())
+            zip.closeEntry()
+            fun add(root: File, prefix: String) = root.walkTopDown().filter { it.isFile }.forEach { f ->
+                zip.putNextEntry(ZipEntry("$prefix/" + f.relativeTo(root).invariantSeparatorsPath))
+                f.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            add(files.fonts, "fonts")
+            if (withFiles) data.books.forEach { b ->
+                add(files.dir(b.id), "books/${b.id}")
+                // Книга ещё не перенесена в библиотеку: кладём в копию её исходный файл.
+                if (!b.ready && files.source(b.id) == null) library.original(b)?.let { f ->
+                    try {
+                        zip.putNextEntry(ZipEntry("books/${b.id}/source." + BookParser.extension(b.fileName).ifEmpty { "bin" }))
+                        f.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    } finally { f.delete() }
+                }
+            }
+        }
+    }
+
+    suspend fun restore(uri: Uri, withSettings: Boolean): RestoreReport = withContext(Dispatchers.IO) {
+        val input = context.contentResolver.openInputStream(uri) ?: throw BookException(BookError.DAMAGED)
+        input.use { restore(it, withSettings) }
+    }
+
+    /**
+     * Недостающие книги добавляются. У имеющихся берётся более поздняя позиция, заметки объединяются;
+     * локальный текст не перезаписывается.
+     */
+    suspend fun restore(input: InputStream, withSettings: Boolean): RestoreReport = withContext(Dispatchers.IO) {
+        val staging = files.staging()
+        try {
+            var data: BackupData? = null
+            var left = 64 * Limits.FILE
+            ZipInputStream(input.buffered()).use { zip ->
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    if (e.isDirectory) continue
+                    if (e.name == MANIFEST) {
+                        val json = java.io.ByteArrayOutputStream().also { zip.copyLimited(it, 256L * 1024 * 1024) }
+                        data = AppJson.decodeFromString(BackupData.serializer(), json.toByteArray().decodeToString())
+                        continue
+                    }
+                    if (!e.name.startsWith("books/") && !e.name.startsWith("fonts/")) continue
+                    val f = File(staging, e.name)
+                    // Запись вида ../../ не должна выйти за пределы временной папки.
+                    if (!f.canonicalPath.startsWith(staging.canonicalPath + File.separator)) throw BookException(BookError.DAMAGED, "unsafe path")
+                    f.parentFile?.mkdirs()
+                    left -= f.outputStream().use { zip.copyLimited(it, left) }
+                }
+            }
+            merge(data ?: throw BookException(BookError.DAMAGED, "no manifest"), staging, withSettings)
+        } catch (e: kotlinx.serialization.SerializationException) {
+            throw BookException(BookError.DAMAGED, "manifest", e)
+        } catch (e: java.util.zip.ZipException) {
+            throw BookException(BookError.DAMAGED, "zip", e)
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    private suspend fun merge(d: BackupData, staging: File, withSettings: Boolean): RestoreReport {
+        if (d.version > 1) throw BookException(BookError.UNSUPPORTED, "newer backup")
+        var added = 0
+        var updated = 0
+        var skipped = 0
+        // Одна и та же книга на двух устройствах имеет разные id, но одинаковый отпечаток файла.
+        val ids = HashMap<String, String>()
+        for (b in d.books) {
+            // id становится именем папки.
+            if (runCatching { java.util.UUID.fromString(b.id) }.isFailure) { skipped++; continue }
+            val local = dao.book(b.id) ?: dao.byHash(b.hash) ?: dao.byMark(b.mark).firstOrNull()
+            if (local != null) {
+                ids[b.id] = local.id
+                if ((local.hash == b.hash || local.mark == b.mark) && (b.openedAt ?: 0) > (local.openedAt ?: 0)) {
+                    library.edit(local.id) {
+                        it.copy(
+                            chapter = b.chapter, block = b.block, offset = b.offset, excerpt = b.excerpt, chapterTitle = b.chapterTitle, progress = b.progress,
+                            openedAt = b.openedAt, status = b.status, finishedAt = b.finishedAt ?: it.finishedAt, timesRead = maxOf(it.timesRead, b.timesRead),
+                        )
+                    }
+                    updated++
+                }
+                continue
+            }
+            val from = File(staging, "books/${b.id}")
+            val paged = b.bookFormat.isPaged
+            val source = from.listFiles().orEmpty().any { it.name.startsWith("source.") }
+            if (if (b.ready) !File(from, "content/index.json").exists() || paged && !source else !source) { skipped++; continue }
+            files.delete(b.id)
+            if (!from.renameTo(files.dir(b.id))) { skipped++; continue }
+            dao.insert(b.copy(uri = "", entry = "", problem = ""))
+            ids[b.id] = b.id
+            added++
+        }
+        val known = dao.allNotes().map { it.id }.toSet()
+        val notes = d.notes.filter { it.id !in known }.mapNotNull { n -> ids[n.bookId]?.let { n.copy(bookId = it) } }
+        dao.saveNotes(notes)
+        dao.insertSessions(d.sessions.map { it.copy(bookId = ids[it.bookId] ?: it.bookId) })
+        d.shelves.forEach { dao.save(it) }
+        d.shelfBooks.forEach { l -> ids[l.bookId]?.let { dao.link(l.copy(bookId = it)) } }
+        d.rules.forEach { dao.save(it) }
+        val feeds = dao.allFeeds().map { it.url }.toSet()
+        d.feeds.filter { it.url !in feeds }.forEach { dao.save(it) }
+        File(staging, "fonts").listFiles()?.forEach { f -> File(files.fonts, f.name).takeIf { !it.exists() }?.let { f.renameTo(it) } }
+        if (withSettings) settings.updateData { now ->
+            // Доступ в сеть, блокировка и разрешения на папки принадлежат устройству, а не копии.
+            d.settings.copy(network = now.network, backgroundChecks = now.backgroundChecks, lock = now.lock, folders = now.folders)
+        }
+        return RestoreReport(added, updated, notes.size, skipped)
+    }
+
+    companion object { private const val MANIFEST = "library.json" }
+}

@@ -1,0 +1,121 @@
+package app.anre.ui
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.anre.R
+import app.anre.app
+
+/** Выбор папки: доступ сохраняется, поэтому новые книги потом находятся одним касанием. */
+@Composable
+fun rememberFolderPicker(): () -> Unit {
+    val context = LocalContext.current
+    val app = context.app
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            // Некоторые поставщики не дают постоянного доступа: книги всё равно добавятся сейчас.
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            app.update { it.copy(folders = (it.folders + uri.toString()).distinct()) }
+            app.scan(listOf(uri))
+        }
+    }
+    return { runCatching { launcher.launch(null) } }
+}
+
+/** «+ Добавить»: отдельные файлы или вся папка вместе с вложенными. */
+@Composable
+fun AddButton() {
+    val files = rememberImporter()
+    val folder = rememberFolderPicker()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilledTonalButton(
+            { open = true }, contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), MaterialTheme.colorScheme.primary),
+        ) {
+            Icon(Icons.Default.Add, null, Modifier.size(20.dp))
+            Text(stringResource(R.string.add), Modifier.padding(start = 6.dp))
+        }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text(stringResource(R.string.pick_files)) }, { open = false; files() }, leadingIcon = { Icon(Icons.Default.FileOpen, null) })
+            DropdownMenuItem({ Text(stringResource(R.string.add_whole_folder)) }, { open = false; folder() }, leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) })
+        }
+    }
+}
+
+/** Ход добавления книг. Работа не зависит от экрана: с вкладки можно уйти. */
+@Composable
+fun ScanBar() {
+    val app = LocalContext.current.app
+    val scan by app.library.scan.collectAsState()
+    val waiting by app.waiting.collectAsState(0)
+    val keep = LocalSettings.current.keepCopies
+    var details by remember { mutableStateOf(false) }
+    val s = scan
+    if (s == null) {
+        if (waiting > 0 && keep) Hint(stringResource(R.string.preparing_left, waiting), Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        return
+    }
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = if (s.running) 12.dp else 0.dp), Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(if (s.running) R.string.scan_running else R.string.scan_done, s.seen), style = MaterialTheme.typography.bodyMedium)
+                Hint(stringResource(R.string.scan_counts, s.added, s.duplicates))
+                if (s.running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (s.lostFolders > 0) Hint(stringResource(R.string.folder_lost))
+                if (s.failedCount > 0) TextButton({ details = true }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.scan_failed, s.failedCount)) }
+            }
+            if (!s.running) IconAction(Icons.Default.Close, R.string.close) { app.library.scanSeen() }
+        }
+    }
+    if (details) AlertDialog(
+        { details = false }, title = { Text(stringResource(R.string.scan_failed, s.failedCount)) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(s.failed) { (name, why) -> Column { Text(name, style = MaterialTheme.typography.bodyMedium); Hint(stringResource(errorLabel(why))) } }
+                if (s.failedCount > s.failed.size) item { Text("…", Modifier.width(24.dp)) }
+            }
+        },
+        confirmButton = { TextButton({ details = false }) { Text(stringResource(R.string.close)) } },
+    )
+}

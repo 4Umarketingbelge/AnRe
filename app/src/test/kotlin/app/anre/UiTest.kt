@@ -1,0 +1,64 @@
+package app.anre
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.core.graphics.withTranslation
+import app.anre.data.AppSettings
+import app.anre.data.Book
+import app.anre.data.BookStatus
+import app.anre.data.Session
+import app.anre.reader.savePosition
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Общее для проверок экранов: открыть, дождаться текста, снять картинку (с -Pscreenshots). */
+@RunWith(RobolectricTestRunner::class)
+abstract class UiTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    protected val app = testApp
+
+    protected fun settings(change: (AppSettings) -> AppSettings) = runBlocking<Unit> { app.settings.updateData { change(it) } }
+    protected fun current(b: Book) = runBlocking { app.dao.book(b.id)!! }
+    protected fun shown(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    protected fun await(text: String) = rule.waitUntil(10_000) { shown(text) }
+
+    protected fun awaitButton(label: String) = rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty() }
+
+    protected fun shot(name: String) {
+        val dir = System.getProperty("anre.screenshots").orEmpty().ifEmpty { return }
+        rule.waitForIdle()
+        File(dir).mkdirs()
+        // Панели и диалоги живут в отдельных окнах: рисуем все окна по порядку.
+        val views = rule.onAllNodes(isRoot()).fetchSemanticsNodes().map { (it.root as ViewRootForTest).view.rootView }.distinct()
+        rule.runOnUiThread {
+            val bitmap = Bitmap.createBitmap(views[0].width, views[0].height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            for (v in views) {
+                val at = IntArray(2).also(v::getLocationOnScreen)
+                canvas.withTranslation(at[0].toFloat(), at[1].toFloat()) { v.draw(this) }
+            }
+            File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    protected fun shelf(): Book = runBlocking {
+        val b = importBook()
+        importBook(fb2("Лёд и пламя костра", "Лесная", 3), "2.fb2")
+        importBook(fb2("Город под дождём", "Вольская", 2), "3.fb2").let { app.library.setStatus(it.id, BookStatus.PLANNED) }
+        importBook(fb2("Письма с мыса", chapters = 2), "4.fb2").let { app.library.setStatus(it.id, BookStatus.FINISHED) }
+        val now = System.currentTimeMillis()
+        app.dao.insertSessions((0..20).map { Session("s$it", b.id, now - TimeUnit.DAYS.toMillis(it.toLong()), (10 + it * 7 % 40) * 60_000L, 1500 + it * 90) })
+        app.savePosition(b, 2, 6, 0, app.files.chapter(app.files.content(b.id), 2))
+        current(b)
+    }
+}

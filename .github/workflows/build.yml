@@ -37,6 +37,10 @@ jobs:
     name: APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Секреты описаны в README. Без них сборка проходит, но APK получается отладочным.
+      KEYSTORE_BASE64: ${{ secrets.ANRE_KEYSTORE_BASE64 }}
+      ANRE_KEYSTORE_PASSWORD: ${{ secrets.ANRE_KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -44,9 +48,44 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      # assembleRelease здесь проверяет, что сжатие кода не ломает сборку; для установки нужен debug-APK.
-      - run: ./gradlew :app:assembleDebug :app:assembleRelease
+      - name: Сборка
+        run: |
+          mkdir -p out
+          number=$((30100 + GITHUB_RUN_NUMBER))
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/anre.jks"
+            export ANRE_KEYSTORE="$RUNNER_TEMP/anre.jks"
+            ./gradlew :app:assembleRelease -PbuildNumber=$number
+            cp app/build/outputs/apk/release/AnRe-*.apk out/
+          else
+            ./gradlew :app:assembleDebug :app:assembleRelease -PbuildNumber=$number
+            cp app/build/outputs/apk/debug/*.apk out/
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: anrune-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: AnRe-apk
+          path: out/*.apk
+
+  drive:
+    name: Google Диск
+    needs: [test, apk]
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+      SIGNED: ${{ secrets.ANRE_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        if: env.RCLONE_CONF != '' && env.SIGNED == 'true'
+        with:
+          name: AnRe-apk
+          path: out
+      # В настройке rclone хранилище должно называться drive. Кладём только подписанные сборки, прошедшие тесты.
+      - name: Выложить в папку AnRe
+        if: env.RCLONE_CONF != '' && env.SIGNED == 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq rclone
+          umask 077
+          printf '%s' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copy out drive:AnRe

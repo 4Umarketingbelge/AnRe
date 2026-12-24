@@ -9,22 +9,33 @@ plugins {
 }
 
 android {
-    namespace = "app.anrune"
+    namespace = "app.anre"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.anrune.reader"
+        applicationId = "app.anre.reader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30001
-        versionName = "3.0.0-alpha01"
+        // GitHub передаёт номер своей сборки, поэтому каждая следующая новее предыдущей.
+        versionCode = (project.findProperty("buildNumber") as String?)?.toInt() ?: 30100
+        versionName = "3.0.0-alpha02"
+    }
+    // Ключ подписи в репозитории не хранится: путь и пароль приходят из окружения.
+    val keystore = System.getenv("ANRE_KEYSTORE")?.takeIf { file(it).exists() }
+    signingConfigs {
+        if (keystore != null) create("anre") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("ANRE_KEYSTORE_PASSWORD")
+            keyAlias = "anre"
+            keyPassword = System.getenv("ANRE_KEYSTORE_PASSWORD")
+        }
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Без сжатия: выпускаем ровно тот код, который прошёл тесты.
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("anre")
         }
     }
     compileOptions {
@@ -39,13 +50,24 @@ android {
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {
-            it.maxParallelForks = 2
-            it.maxHeapSize = "1536m"
+            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
+            // Без этого русские имена файлов в тестах зависят от настроек компьютера.
+            it.environment("LC_ALL", "C.UTF-8")
+            // Проверка на тесной памяти: -PtestHeap=400m
+            it.maxHeapSize = (project.findProperty("testHeap") as String?) ?: "1536m"
+            // Полный стек нужен в журнале GitHub: отчёт оттуда скачать удаётся не всегда.
+            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
             // Снимки экранов: ./gradlew :app:testDebugUnitTest -Pscreenshots
-            it.systemProperty("anrune.screenshots", if (project.hasProperty("screenshots")) layout.buildDirectory.dir("screenshots").get().asFile.path else "")
+            it.systemProperty("anre.screenshots", if (project.hasProperty("screenshots")) layout.buildDirectory.dir("screenshots").get().asFile.path else "")
         }
     }
     lint { abortOnError = true }
+    // По номеру в имени файла приложение узнаёт на Диске новую версию.
+    applicationVariants.all {
+        if (buildType.name == "release") outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName = "AnRe-$versionName-$versionCode.apk"
+        }
+    }
 }
 
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
@@ -71,5 +93,6 @@ dependencies {
     testImplementation(libs.kotlin.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.compose.test)
+    testImplementation(libs.work.testing)
     debugImplementation(libs.compose.test.manifest)
 }

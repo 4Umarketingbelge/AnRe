@@ -1,0 +1,102 @@
+package app.anre
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.datastore.core.DataStore
+import androidx.work.Configuration
+import app.anre.data.AnreDb
+import app.anre.data.AppSettings
+import app.anre.data.Backup
+import app.anre.data.Book
+import app.anre.data.BookFiles
+import app.anre.data.Http
+import app.anre.data.Library
+import app.anre.data.MoonImport
+import app.anre.data.Sources
+import app.anre.data.Updater
+import app.anre.data.settingsStore
+import app.anre.work.CheckWorker
+import app.anre.work.PrepareWorker
+import app.anre.work.UpdateWorker
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.launch
+
+class AnreApp : Application(), Configuration.Provider {
+    // WorkManager поднимается при первом обращении, а не на каждом запуске.
+    override val workManagerConfiguration get() = Configuration.Builder().build()
+
+    /** Работа, которая не должна обрываться вместе с экраном: импорт, сохранение позиции. */
+    val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e ->
+            // Неудача одного действия — не повод закрывать приложение вместе с открытой книгой.
+            CrashLog.write(this, e)
+            Handler(Looper.getMainLooper()).post { Toast.makeText(this, getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
+        },
+    )
+
+    val settings: DataStore<AppSettings> by lazy { settingsStore(this) }
+    private val db by lazy { AnreDb.open(this) }
+    val dao by lazy { db.dao() }
+    val files by lazy { BookFiles(filesDir, cacheDir) }
+    val library by lazy { Library(this, dao, files) { settings.data.first().autoFandom } }
+    val http by lazy { Http(this) { settings.data.first().network } }
+    val sources by lazy { Sources(library, http) }
+    val updater by lazy { Updater(this, Http(this) { true }) }
+    val moon by lazy { MoonImport(this, library) }
+
+    /** Общий на все экраны список. Пока книги готовятся в фоне, он меняется каждую секунду: перечитывать базу чаще нет смысла. */
+    val books: Flow<List<Book>> by lazy { dao.books().conflate().transform { emit(it); delay(250) }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1) }
+    val waiting: Flow<Int> by lazy { dao.waiting() }
+    val broken: Flow<Int> by lazy { dao.broken() }
+
+    fun recognizeFandoms() { scope.launch { library.recognizeAll() } }
+    fun prepare() = PrepareWorker.start(this)
+
+    /** Ищет книги в папках и ставит их на полку; перенос в библиотеку продолжается в фоне. */
+    fun scan(trees: List<Uri>) {
+        scope.launch {
+            library.scanFolders(trees)
+            if (settings.data.first().keepCopies) prepare()
+        }
+    }
+    val backup by lazy { Backup(this, library, settings) }
+
+    override fun onCreate() {
+        super.onCreate()
+        CrashLog.install(this)
+        scope.launch(Dispatchers.IO) {
+            files.cleanUp()
+            if (dao.nextToPrepare(0) != null) PrepareWorker.start(this@AnreApp)
+        }
+        scope.launch {
+            settings.data.map { Pair(it.autoUpdate && it.updateFolder.isNotBlank(), it.wifiOnly) }.distinctUntilChanged()
+                .collect { (on, wifi) -> UpdateWorker.schedule(this@AnreApp, on, wifi) }
+        }
+        scope.launch {
+            settings.data.map { Triple(it.network && it.backgroundChecks, it.wifiOnly, it.checkHours) }.distinctUntilChanged()
+                .collect { (on, wifi, hours) -> CheckWorker.schedule(this@AnreApp, on, wifi, hours) }
+        }
+    }
+
+    suspend fun statsEnabled() = settings.data.first().stats
+
+    fun update(change: (AppSettings) -> AppSettings) { scope.launch { settings.updateData { change(it) } } }
+}
+
+val Context.app: AnreApp get() = applicationContext as AnreApp

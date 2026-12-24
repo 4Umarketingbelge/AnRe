@@ -1,0 +1,226 @@
+package app.anre
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ActivityScenario
+import app.anre.data.AppSettings
+import app.anre.data.CheckLog
+import app.anre.data.Note
+import app.anre.data.NoteKind
+import app.anre.data.ReadMode
+import app.anre.data.Rule as DisplayRule
+import app.anre.data.RuleKind
+import app.anre.data.TurnStyle
+import app.anre.ui.AnreTheme
+import app.anre.ui.BookScreen
+import app.anre.ui.ChecksScreen
+import app.anre.ui.DiffScreen
+import app.anre.ui.DuplicatesScreen
+import app.anre.ui.FandomsScreen
+import app.anre.ui.NotesScreen
+import app.anre.ui.RulesScreen
+import app.anre.ui.SeriesScreen
+import app.anre.ui.YearScreen
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+
+/** Проходит основные экраны так, как это делает читатель. */
+class ScreensTest : UiTest() {
+    @Test fun emptyLibraryInvitesToAddBooks() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("Книг пока нет")
+            shot("01-empty")
+        }
+    }
+
+    @Test fun sectionsOpen() {
+        val b = shelf()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await(b.title); shot("02-home")
+            rule.onNodeWithText("Книги").performClick(); await("Город под дождём"); shot("03-library")
+            rule.onNodeWithText("Сеть").performClick(); await("Разрешить доступ в сеть"); shot("04-sources")
+            rule.onNodeWithText("Итоги").performClick(); await("Календарь"); shot("05-stats")
+            rule.onNodeWithText("Опции").performClick(); await("Оформление"); shot("06-settings")
+        }
+    }
+
+    /** Каждый вложенный экран открывается и показывает своё содержимое. */
+    @Test fun innerScreensOpen() {
+        val b = shelf()
+        val other = runBlocking { app.dao.allBooks().first { it.title.startsWith("Лёд") } }
+        importBook(fb2("Лёд и пламя костра", "Лесная", 4), "dup.fb2")
+        runBlocking {
+            app.dao.save(Note("n", b.id, NoteKind.ERROR, 1, 2, 7, 0, 11, "Абзац 3.7.", "сверить дату", 1))
+            app.dao.save(DisplayRule("r", RuleKind.DISPLAY, "Снегг", "Снейп"))
+            app.dao.log(CheckLog(at = 1, title = "Лента", result = "+3", failed = false))
+            app.library.offerUpdate(other.id, file("o.fb2", fb2("Лёд и пламя костра", "Лесная", 4) { c, p, s -> if (c == 2 && p == 3) "Совсем другой абзац." else s }), "o.fb2")
+        }
+        runBlocking { app.dao.update(current(b).copy(fandom = "Гарри Поттер", pairing = "Гарри/Драко")) }
+        val screens = listOf<Triple<String, String, @Composable () -> Unit>>(
+            Triple("20-book", "История смотрителя") { BookScreen(b.id) },
+            Triple("21-series", "Свет маяка") { SeriesScreen("Северные маяки") },
+            Triple("22-diff", "Изменено глав: 1") { DiffScreen(other.id) },
+            Triple("23-notes", "сверить дату") { NotesScreen() },
+            Triple("24-rules", "Снегг") { RulesScreen() },
+            Triple("25-duplicates", "Лёд и пламя костра") { DuplicatesScreen() },
+            Triple("26-checks", "Лента") { ChecksScreen() },
+            Triple("27-year", "Время чтения") { YearScreen() },
+            Triple("28-fandoms", "Гарри Поттер") { FandomsScreen() },
+        )
+        var screen by mutableStateOf<@Composable () -> Unit>({})
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { AnreTheme(AppSettings()) { Surface { screen() } } } }
+            for ((name, text, content) in screens) {
+                rule.runOnUiThread { screen = { key(name) { content() } } }
+                try { await(text) } catch (e: Throwable) { throw AssertionError("$name: нет «$text»", e) }
+                shot(name)
+                if (name == "22-diff") {
+                    rule.onNodeWithText("Глава 2").performClick()
+                    await("+ Совсем другой абзац.")
+                    shot("22-diff-text")
+                }
+            }
+        }
+    }
+
+    /** Все панели чтения открываются над страницей. */
+    @Test fun readerPanelsOpen() {
+        val b = shelf()
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { scenario ->
+            for ((name, button, text) in listOf(
+                Triple("30-style", "Оформление", "Кегль"), Triple("31-search", "Поиск", "Поиск по книге"), Triple("32-speech", "Чтение вслух", "Слушать отсюда"),
+                Triple("33-author", "Авторский режим", "Авторских листов"), Triple("34-auto", "Автопрокрутка", "Скорость"),
+            )) {
+                await("Абзац 3.6.")
+                rule.onAllNodes(isRoot()).onFirst().performTouchInput { down(Offset(width * 0.5f, height * 0.5f)); up() }
+                rule.mainClock.advanceTimeBy(1000)
+                awaitButton(button)
+                rule.onNodeWithContentDescription(button).performClick()
+                try { await(text) } catch (e: Throwable) { throw AssertionError("$name: нет «$text»", e) }
+                shot(name)
+                if (name == "31-search") {
+                    rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("парус")
+                    await("Глава 1 ·")
+                    shot("31-search-found")
+                }
+                scenario.recreate()
+            }
+        }
+    }
+
+    /** Открыть, пролистать, закрыть, открыть заново — та же страница. */
+    @Test fun readingResumesAtSamePage() {
+        val b = shelf()
+        settings { it.copy(turn = TurnStyle.NONE) }
+        val open = MainActivity.bookIntent(app, b.id)
+        ActivityScenario.launch<MainActivity>(open).use {
+            await("Абзац 3.6."); shot("07-reader")
+            repeat(3) { rule.onRoot().performTouchInput { down(Offset(width * 0.9f, height * 0.85f)); up() }; rule.waitForIdle() }
+            rule.waitUntil(10_000) { !shown("Абзац 3.6.") }
+        }
+        rule.waitUntil(10_000) { current(b).progress > b.progress }
+        val at = current(b)
+        ActivityScenario.launch<MainActivity>(open).use {
+            val start = at.excerpt.take(25)
+            await(start)
+            rule.waitForIdle()
+            assertEquals(at.anchor, current(b).anchor, "открытие само по себе не сдвигает позицию")
+            it.recreate()
+            await(start)
+            rule.onRoot().performTouchInput { down(Offset(width * 0.5f, height * 0.5f)); up() }
+            rule.mainClock.advanceTimeBy(1000)
+            awaitButton("Оглавление")
+            shot("08-reader-menu")
+            rule.onNodeWithContentDescription("Оглавление").performClick(); await("Глава 6"); shot("09-contents")
+        }
+    }
+
+    @Test fun selectionBecomesNote() {
+        val b = shelf()
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
+            await("Абзац 3.6.")
+            rule.onAllNodesWithText("Абзац 3.7.", substring = true).onFirst().performTouchInput { longClick(center) }
+            awaitButton("Выделить 2"); shot("10-selection")
+            rule.onNodeWithContentDescription("Выделить 2").performClick()
+            rule.waitUntil(10_000) { runBlocking { app.dao.allNotes().isNotEmpty() } }
+            val n = runBlocking { app.dao.allNotes().single() }
+            assertEquals(NoteKind.HIGHLIGHT, n.kind)
+            val text = app.files.chapter(app.files.content(b.id), n.chapter).blocks[n.block].text
+            assertEquals(n.quote, text.substring(n.start, n.end))
+        }
+    }
+
+    @Test fun nightThemeAndHighlights() {
+        val b = shelf()
+        settings { it.copy(night = true) }
+        val c = app.files.chapter(app.files.content(b.id), 2).blocks[7].text
+        runBlocking { app.dao.save(Note("n", b.id, NoteKind.HIGHLIGHT, 1, 2, 7, 0, c.indexOf('.', 12) + 1, c.take(20), "мысль", 1)) }
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { await("Абзац 3.7."); shot("11-night") }
+    }
+
+    @Test fun scrollModeKeepsPlace() {
+        val b = shelf()
+        settings { it.copy(mode = ReadMode.SCROLL) }
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
+            await("Абзац 3.6.")
+            rule.waitForIdle()
+            Thread.sleep(700); rule.waitForIdle()
+            assertEquals(b.anchor.let { a -> a.chapter to a.block }, current(b).let { it.chapter to it.block })
+            shot("12-scroll")
+        }
+    }
+
+    @Test @Config(qualifiers = "ru-w1100dp-h700dp-land-mdpi") fun tabletShowsTwoPages() {
+        val b = shelf()
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { await("Абзац 3.6."); shot("13-tablet") }
+        ActivityScenario.launch(MainActivity::class.java).use { await(b.title); shot("14-tablet-home") }
+    }
+
+    @Test @Config(qualifiers = "en-w393dp-h873dp-xhdpi") fun englishInterface() {
+        shelf()
+        ActivityScenario.launch(MainActivity::class.java).use { await("Books"); await("Options"); shot("15-english") }
+    }
+
+    @Test fun missingBookShowsMessage() {
+        val b = shelf()
+        app.files.content(b.id).deleteRecursively()
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { await("Книга не открылась") }
+    }
+
+    @Test fun librarySearchFilters() {
+        shelf()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("Книги")
+            rule.onNodeWithText("Книги").performClick(); await("Город под дождём")
+            rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("дожд")
+            rule.waitUntil(10_000) { !shown("Лёд и пламя") }
+            rule.onAllNodes(hasText("Город под дождём")).onFirst().assertExists()
+        }
+    }
+
+    @Test fun continueShortcutOpensLastBook() {
+        shelf()
+        ActivityScenario.launch<MainActivity>(MainActivity.continueIntent(app)).use { await("Абзац 3.6.") }
+    }
+}
