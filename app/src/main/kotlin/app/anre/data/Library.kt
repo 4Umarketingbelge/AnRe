@@ -28,6 +28,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -63,6 +64,12 @@ data class ContentHit(val book: Book, val anchor: Anchor, val snippet: String, v
 class Library(private val context: Context, val dao: LibraryDao, val files: BookFiles, private val autoFandom: suspend () -> Boolean = { true }) {
     /** Импорт и замена редакций идут по одному: так проверка дублей не гонится сама с собой. */
     private val writing = Mutex()
+
+    /**
+     * Файлы и запись о них меняются вместе. Работу могут прервать в любой миг — ушли с экрана, система остановила загрузку, —
+     * поэтому начатое изменение доводится до конца.
+     */
+    private suspend fun <T> whole(block: suspend CoroutineScope.() -> T): T = withContext(NonCancellable, block)
 
     // --- Импорт ---
 
@@ -118,21 +125,22 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
             val mark = BookPeek.mark(file)
             (dao.byHash(hash) ?: sameContent(mark, hash))?.let { return@withLock ImportResult.Duplicate(it) }
             val id = UUID.randomUUID().toString()
-            staging = files.staging()
-            val p = build(staging, file, name, format, folder)
-            files.install(id, staging)
-            staging = null
-            val hasCover = p.cover != null && runCatching { files.saveCover(id, p.cover) }.isSuccess
-            val now = System.currentTimeMillis()
-            val m = p.meta
-            val book = p.fill(
-                Book(
-                    id, m.title, m.author, m.series, m.seriesIndex, m.genre, m.language, m.translator, folder = folder, format = format.name, hash = hash,
-                    sizeBytes = file.length(), addedAt = now, sourceUrl = sourceUrl, cover = if (hasCover) now else 0, mark = mark, fileName = name,
-                ),
-            )
-            try { dao.insert(book) } catch (e: Exception) { files.delete(id); throw e }
-            ImportResult.Added(book)
+            val made = files.staging().also { staging = it }
+            val p = build(made, file, name, format, folder)
+            whole {
+                files.install(id, made)
+                val hasCover = p.cover != null && runCatching { files.saveCover(id, p.cover) }.isSuccess
+                val now = System.currentTimeMillis()
+                val m = p.meta
+                val book = p.fill(
+                    Book(
+                        id, m.title, m.author, m.series, m.seriesIndex, m.genre, m.language, m.translator, folder = folder, format = format.name, hash = hash,
+                        sizeBytes = file.length(), addedAt = now, sourceUrl = sourceUrl, cover = if (hasCover) now else 0, mark = mark, fileName = name,
+                    ),
+                )
+                try { dao.insert(book) } catch (e: Exception) { files.delete(id); throw e }
+                ImportResult.Added(book)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -247,7 +255,7 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
                 val batchMarks = HashMap<String, MutableList<Book>>()
                 val revived = ArrayList<String>()
                 val lost = AtomicInteger()
-                suspend fun flush() {
+                suspend fun flush() = whole {
                     if (batch.isNotEmpty()) writing.withLock { dao.insertAll(batch) }
                     batch.clear(); batchMarks.clear()
                     if (revived.isNotEmpty()) { dao.clearProblems(revived); revived.clear() }
@@ -301,7 +309,7 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
                         if (batch.size >= 60 || now - lastShown > 400) { lastShown = now; flush() }
                     }
                 } finally {
-                    withContext(NonCancellable) { flush() }
+                    flush()
                 }
                 // Обновлённые файлы сравниваются с тем, что уже читают: дописанные главы принимаются, переписанные ждут решения.
                 for ((d, b) in changed) {
@@ -428,23 +436,24 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
                 val hash = sha256(temp)
                 val name = book.fileName.ifEmpty { "book" }
                 val format = BookParser.detect(temp, name)
-                staging = files.staging()
-                val p = build(staging, temp, name, format, book.folder)
-                files.install(id, staging)
-                staging = null
-                val hasCover = book.cover == 0L && p.cover != null && runCatching { files.saveCover(id, p.cover) }.isSuccess
-                val place = if (book.progress > 0 && book.anchor == Anchor()) placeAt(id, p.index, p.pages, book.progress) else null
-                writing.withLock {
-                    // Карточку могли поправить, пока книга разбиралась.
-                    val now = dao.book(id) ?: run { files.delete(id); throw BookException(BookError.MISSING) }
-                    p.fill(now).copy(
-                        format = format.name, hash = hash, sizeBytes = temp.length(), cover = if (hasCover && now.cover == 0L) System.currentTimeMillis() else now.cover,
-                        // В архиве название EPUB при обходе ещё не известно.
-                        title = if (now.title == BookParser.titleFromName(name)) p.meta.title else now.title, author = now.author.ifEmpty { p.meta.author },
-                        series = now.series.ifEmpty { p.meta.series }, seriesIndex = now.seriesIndex ?: p.meta.seriesIndex, genre = now.genre.ifEmpty { p.meta.genre },
-                        language = now.language.ifEmpty { p.meta.language },
-                        chapter = place?.chapter ?: now.chapter, block = place?.block ?: now.block,
-                    ).also { dao.update(it) }
+                val made = files.staging().also { staging = it }
+                val p = build(made, temp, name, format, book.folder)
+                whole {
+                    files.install(id, made)
+                    val hasCover = book.cover == 0L && p.cover != null && runCatching { files.saveCover(id, p.cover) }.isSuccess
+                    val place = if (book.progress > 0 && book.anchor == Anchor()) placeAt(id, p.index, p.pages, book.progress) else null
+                    writing.withLock {
+                        // Карточку могли поправить, пока книга разбиралась.
+                        val now = dao.book(id) ?: run { files.delete(id); throw BookException(BookError.MISSING) }
+                        p.fill(now).copy(
+                            format = format.name, hash = hash, sizeBytes = temp.length(), cover = if (hasCover && now.cover == 0L) System.currentTimeMillis() else now.cover,
+                            // В архиве название EPUB при обходе ещё не известно.
+                            title = if (now.title == BookParser.titleFromName(name)) p.meta.title else now.title, author = now.author.ifEmpty { p.meta.author },
+                            series = now.series.ifEmpty { p.meta.series }, seriesIndex = now.seriesIndex ?: p.meta.seriesIndex, genre = now.genre.ifEmpty { p.meta.genre },
+                            language = now.language.ifEmpty { p.meta.language },
+                            chapter = place?.chapter ?: now.chapter, block = place?.block ?: now.block,
+                        ).also { dao.update(it) }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -629,14 +638,16 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
                 File(staging, "hash").writeText(hash)
                 val diff = BookUpdater.compare(files.chapters(files.content(id)), parsed.chapters)
                 if (diff.isEmpty) return@withLock UpdateResult.Same
-                files.pending(id).deleteRecursively()
-                if (!staging.renameTo(files.pending(id))) throw BookException(BookError.DAMAGED, "rename")
-                if (diff.onlyAppended) {
-                    apply(book, diff)
-                    UpdateResult.Appended(diff.added.size)
-                } else {
-                    dao.update(book.copy(pending = true, newChapters = diff.added.size, checkedAt = System.currentTimeMillis()))
-                    UpdateResult.NeedsReview(diff)
+                whole {
+                    files.pending(id).deleteRecursively()
+                    if (!staging.renameTo(files.pending(id))) throw BookException(BookError.DAMAGED, "rename")
+                    if (diff.onlyAppended) {
+                        apply(book, diff)
+                        UpdateResult.Appended(diff.added.size)
+                    } else {
+                        dao.update(book.copy(pending = true, newChapters = diff.added.size, checkedAt = System.currentTimeMillis()))
+                        UpdateResult.NeedsReview(diff)
+                    }
                 }
             } finally {
                 staging.deleteRecursively()
@@ -651,7 +662,7 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
     suspend fun acceptPending(id: String) = withContext(Dispatchers.IO) {
         writing.withLock {
             val book = dao.book(id) ?: return@withLock
-            if (files.pending(id).exists()) apply(book, BookUpdater.compare(files.chapters(files.content(id)), files.chapters(files.pending(id))))
+            if (files.pending(id).exists()) whole { apply(book, BookUpdater.compare(files.chapters(files.content(id)), files.chapters(files.pending(id)))) }
         }
     }
 

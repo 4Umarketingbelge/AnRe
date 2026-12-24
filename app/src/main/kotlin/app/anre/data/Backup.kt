@@ -9,6 +9,7 @@ import app.anre.core.BookParser
 import app.anre.core.copyLimited
 import app.anre.core.Limits
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -108,7 +109,9 @@ class Backup(private val context: Context, private val library: Library, private
                     left -= f.outputStream().use { zip.copyLimited(it, left) }
                 }
             }
-            merge(data ?: throw BookException(BookError.DAMAGED, "no manifest"), staging, withSettings)
+            val d = data ?: throw BookException(BookError.DAMAGED, "no manifest")
+            // Файлы книги и запись о ней появляются вместе, даже если восстановление прервали.
+            withContext(NonCancellable) { merge(d, staging, withSettings) }
         } catch (e: kotlinx.serialization.SerializationException) {
             throw BookException(BookError.DAMAGED, "manifest", e)
         } catch (e: java.util.zip.ZipException) {
@@ -164,7 +167,8 @@ class Backup(private val context: Context, private val library: Library, private
         File(staging, "fonts").listFiles()?.forEach { f -> File(files.fonts, f.name).takeIf { !it.exists() }?.let { f.renameTo(it) } }
         if (withSettings) settings.updateData { now ->
             // Доступ в сеть, блокировка и разрешения на папки принадлежат устройству, а не копии.
-            d.settings.copy(network = now.network, backgroundChecks = now.backgroundChecks, lock = now.lock, folders = now.folders)
+            d.settings.copy(network = now.network, backgroundChecks = now.backgroundChecks, lock = now.lock, folders = now.folders,
+                clouds = now.clouds + d.settings.clouds.filter { c -> now.clouds.none { it.link == c.link } })
         }
         return RestoreReport(added, updated, notes.size, skipped)
     }

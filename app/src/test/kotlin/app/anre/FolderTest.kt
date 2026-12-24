@@ -214,6 +214,31 @@ class FolderTest {
         assertEquals(400, dao.allBooks().size)
     }
 
+    /** Работу прерывают в самые разные мгновения: книга либо добавлена целиком, либо её нет совсем. */
+    @Test fun stopAtAnyMoment() = runBlocking<Unit> {
+        repeat(300) { put("$it.fb2", fb2("Книга $it", chapters = 1, paragraphs = 1)) }
+        repeat(60) { n ->
+            val job = launch(Dispatchers.Default) { scan() }
+            delay(3L + n % 23)
+            job.cancelAndJoin()
+        }
+        scan()
+        assertEquals(300, dao.allBooks().size)
+        assertEquals(300, dao.allBooks().distinctBy { it.fileName }.size)
+
+        val before = dao.allBooks().map { it.id }.toSet()
+        repeat(60) { n ->
+            val f = File(app.cacheDir, "one$n.fb2").apply { writeText(fb2("Отдельная $n", chapters = 2)) }
+            val job = launch(Dispatchers.Default) { app.library.import(f, f.name) }
+            delay(1L + n % 17)
+            job.cancelAndJoin()
+        }
+        val added = dao.allBooks().map { it.id }.toSet() - before
+        val folders = app.files.root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.map { it.name }.toSet()
+        assertEquals(added, folders - before, "папка без записи занимала бы место, запись без папки не открылась бы")
+        added.forEach { app.files.index(app.files.content(it)) }
+    }
+
     @Test fun movedAndMissingFiles() = runBlocking<Unit> {
         val f = put("старое/книга.fb2", fb2())
         scan()
