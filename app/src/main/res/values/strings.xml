@@ -148,7 +148,7 @@
     <string name="eink">E-Ink mode</string>
     <string name="eink_hint">Black and white, no animation</string>
     <string name="empty_library">No books yet</string>
-    <string name="empty_library_hint">Choose files on the device: FB2, EPUB, TXT, PDF, DOCX, HTML, RTF, ODT, Markdown, CBZ or a ZIP with them.</string>
+    <string name="empty_library_hint">Choose files on the device: FB2, EPUB, MOBI, AZW3, PDF, DJVU, TXT, DOCX, HTML, RTF, ODT, Markdown, CBZ, CBR or a ZIP with them.</string>
     <string name="error_damaged">The file is damaged or cannot be read</string>
     <string name="error_drm">The file is protected by DRM or a password</string>
     <string name="error_empty">There is no text in the file</string>
@@ -663,6 +663,7 @@
     <string name="other_place_hint">On another device you stopped here: %1$s. Go there?</string>
     <string name="go_there">Go</string>
     <string name="stay_here">Stay here</string>
+    <string name="page_broken">Page %1$d is damaged and cannot be shown</string>
     <plurals name="books_added">
         <item quantity="one">%d book added</item>
         <item quantity="other">%d books added</item>

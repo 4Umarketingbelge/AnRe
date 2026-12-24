@@ -86,6 +86,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.CancellationException
 
 private val INVERT = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(-0.85f, 0f, 0f, 0f, 225f, 0f, -0.85f, 0f, 0f, 225f, 0f, 0f, -0.85f, 0f, 225f, 0f, 0f, 0f, 1f, 0f)))
 
@@ -241,9 +243,16 @@ fun PagesReader(book: Book, startPage: Int?, onClose: () -> Unit, onOpenBook: (S
 
 @Composable
 private fun PageImage(src: PageSource, page: Int, width: Int, filter: ColorFilter?, modifier: Modifier, scale: ContentScale, onRatio: (Float) -> Unit = {}) {
-    val bmp by produceState<Bitmap?>(null, src, page, width) { value = src.render(page, width)?.also { onRatio(it.width.toFloat() / it.height) } ?: value }
+    var broken by remember(src, page) { mutableStateOf(false) }
+    // Одна испорченная страница не повод закрывать книгу.
+    val bmp by produceState<Bitmap?>(null, src, page, width) {
+        val got = try { src.render(page, width) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
+        broken = got == null
+        if (got != null) { onRatio(got.width.toFloat() / got.height); value = got }
+    }
     Box(modifier, Alignment.Center) {
         val b = bmp
-        if (b == null) CircularProgressIndicator() else Image(b.asImageBitmap(), stringResource(R.string.page_n, page + 1), Modifier.fillMaxSize(), contentScale = scale, colorFilter = filter)
+        if (b == null && broken) Text(stringResource(R.string.page_broken, page + 1), Modifier.padding(24.dp), textAlign = TextAlign.Center)
+        else if (b == null) CircularProgressIndicator() else Image(b.asImageBitmap(), stringResource(R.string.page_n, page + 1), Modifier.fillMaxSize(), contentScale = scale, colorFilter = filter)
     }
 }

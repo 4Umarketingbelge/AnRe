@@ -147,7 +147,7 @@
     <string name="eink">Режим E-Ink</string>
     <string name="eink_hint">Чёрно-белый, без анимации</string>
     <string name="empty_library">Книг пока нет</string>
-    <string name="empty_library_hint">Выберите файлы на устройстве: FB2, EPUB, TXT, PDF, DOCX, HTML, RTF, ODT, Markdown, CBZ или ZIP с ними.</string>
+    <string name="empty_library_hint">Выберите файлы на устройстве: FB2, EPUB, MOBI, AZW3, PDF, DJVU, TXT, DOCX, HTML, RTF, ODT, Markdown, CBZ, CBR или ZIP с ними.</string>
     <string name="error_damaged">Файл повреждён или не читается</string>
     <string name="error_drm">Файл защищён DRM или паролем</string>
     <string name="error_empty">В файле нет текста</string>
@@ -662,6 +662,7 @@
     <string name="other_place_hint">На другом устройстве вы остановились здесь: %1$s. Перейти?</string>
     <string name="go_there">Перейти</string>
     <string name="stay_here">Остаться</string>
+    <string name="page_broken">Страница %1$d повреждена, показать её нельзя</string>
     <plurals name="books_added">
         <item quantity="one">Добавлена %d книга</item>
         <item quantity="few">Добавлено %d книги</item>

@@ -5,6 +5,7 @@ ksp = "2.2.10-2.0.2"
 serialization = "1.9.0"
 coroutines = "1.10.2"
 jsoup = "1.17.2"
+junrar = "8.1.1"
 composeBom = "2025.08.00"
 activity = "1.10.1"
 core = "1.16.0"
@@ -18,6 +19,7 @@ robolectric = "4.16"
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+junrar = { module = "com.github.junrar:junrar", version.ref = "junrar" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }

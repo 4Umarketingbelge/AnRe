@@ -225,7 +225,8 @@ private fun typeName(t: String) = when {
     "html" in t -> "HTML"
     "rtf" in t -> "RTF"
     "plain" in t || "txt" in t -> "TXT"
-    "comicbook" in t -> "CBZ"
+    "cbr" in t || "comicbook" in t && "rar" in t -> "CBR"
+    "cbz" in t || "comicbook" in t -> "CBZ"
     "docx" in t || "officedocument" in t -> "DOCX"
     "msword" in t || t.substringBefore('+').endsWith("/doc") -> "DOC"
     else -> t.substringAfter('/').substringBefore(';').uppercase()

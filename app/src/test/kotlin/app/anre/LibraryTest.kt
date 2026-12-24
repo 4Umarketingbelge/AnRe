@@ -65,7 +65,9 @@ class LibraryTest {
         val broken = File(app.cacheDir, "x.epub").apply { writeBytes(byteArrayOf(0x50, 0x4b, 3, 4) + ByteArray(200) { it.toByte() }) }
         assertIs<ImportResult.Failed>(app.library.import(broken, "x.epub").single())
         val mobi = File(app.cacheDir, "x.mobi").apply { writeBytes(ByteArray(60) + "BOOKMOBI".encodeToByteArray() + ByteArray(100)) }
-        assertEquals(BookError.UNSUPPORTED, assertIs<ImportResult.Failed>(app.library.import(mobi, "x.mobi").single()).error)
+        assertEquals(BookError.DAMAGED, assertIs<ImportResult.Failed>(app.library.import(mobi, "x.mobi").single()).error)
+        val doc = File(app.cacheDir, "x.doc").apply { writeBytes(byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte()) + ByteArray(600)) }
+        assertEquals(BookError.UNSUPPORTED, assertIs<ImportResult.Failed>(app.library.import(doc, "x.doc").single()).error)
         assertEquals(0, dao.allBooks().size)
         assertEquals(emptyList(), app.files.root.list()!!.toList())
     }
