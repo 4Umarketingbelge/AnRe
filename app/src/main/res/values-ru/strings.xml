@@ -633,6 +633,17 @@
     <string name="audio_progress">Записывается глава %1$d из %2$d</string>
     <string name="audio_done">Готово аудиофайлов: %1$d</string>
     <string name="audio_failed">Запись остановилась. Проверьте голос и папку и начните ещё раз: готовые главы сохранены.</string>
+    <string name="words_saved">Слова</string>
+    <string name="save_word">Запомнить</string>
+    <string name="word_not_found">В словарях на этом устройстве такого слова нет.</string>
+    <string name="other_app">Открыть в другом приложении</string>
+    <string name="word_dictionaries">Толковый словарь</string>
+    <string name="word_dictionaries_short">Значения и перевод слов без интернета</string>
+    <string name="word_dictionaries_hint">Задержите палец на слове в книге — появится толкование. Можно добавить свои словари: StarDict, Lingvo DSL, dictd или простой список. Выберите сразу все файлы словаря или архив ZIP либо TAR.GZ.</string>
+    <string name="dictionary_entries">Статей: %1$d</string>
+    <string name="dictionary_added">Словарь добавлен: %1$s</string>
+    <string name="dictionary_bad">AnRe не понял этот словарь, или выбраны не все его файлы.</string>
+    <string name="find_word">Найти слово</string>
     <plurals name="books_added">
         <item quantity="one">Добавлена %d книга</item>
         <item quantity="few">Добавлено %d книги</item>

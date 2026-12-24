@@ -348,7 +348,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     val byBlock = remember(notes) { notes.filter { !it.detached && it.kind != NoteKind.BOOKMARK }.groupBy { it.chapter to it.block } }
     fun tints(b: DisplayBlock): List<Tint> = buildList {
         byBlock[b.chapter to b.index]?.forEach { n ->
-            add(Tint(b.text.toDisplay(n.start), b.text.toDisplay(n.end), MARK_COLORS[n.color % MARK_COLORS.size].copy(alpha = if (n.kind == NoteKind.ERROR) 1f else 0.38f), n.kind == NoteKind.ERROR))
+            add(Tint(b.text.toDisplay(n.start), b.text.toDisplay(n.end), MARK_COLORS[n.color % MARK_COLORS.size].copy(alpha = if (n.kind == NoteKind.ERROR) 1f else if (n.kind == NoteKind.WORD) 0.7f else 0.38f), n.kind == NoteKind.ERROR || n.kind == NoteKind.WORD))
         }
         query?.find(b.shown)?.forEach { add(Tint(it.first, it.last + 1, accent.copy(alpha = 0.35f))) }
         speaking?.takeIf { it.chapter == b.chapter && it.block == b.index }?.let { add(Tint(b.text.toDisplay(it.start), b.text.toDisplay(it.end), accent.copy(alpha = 0.25f))) }

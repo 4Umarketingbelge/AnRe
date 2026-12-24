@@ -392,7 +392,7 @@ fun SettingsScreen() {
                 Hint(stringResource(R.string.double_tap), Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                 Choice(listOf(TapAction.NONE, TapAction.THEME, TapAction.BOOKMARK, TapAction.CONTENTS, TapAction.SPEAK), { it == s.doubleTap }, { stringResource(actionLabel(it)) }) { v -> set { it.copy(doubleTap = v) } }
             }
-            item { Section(stringResource(R.string.read_aloud)); TtsSettings(); ActionRow(stringResource(R.string.dictionaries), stringResource(R.string.dictionaries_hint)) { nav.open(Route.Rules) } }
+            item { Section(stringResource(R.string.read_aloud)); TtsSettings(); ActionRow(stringResource(R.string.dictionaries), stringResource(R.string.dictionaries_hint)) { nav.open(Route.Rules) }; ActionRow(stringResource(R.string.word_dictionaries), stringResource(R.string.word_dictionaries_short)) { nav.open(Route.Dictionaries) } }
             item {
                 Section(stringResource(R.string.folders))
                 s.folders.forEach { f ->

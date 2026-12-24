@@ -87,7 +87,7 @@ data class Book(
     val wordsLeft get() = ((1 - progress) * words).toInt()
 }
 
-enum class NoteKind { BOOKMARK, HIGHLIGHT, ERROR }
+enum class NoteKind { BOOKMARK, HIGHLIGHT, ERROR, /** Слово из словаря, сохранённое в личный список. */ WORD }
 
 @Serializable
 @Entity(tableName = "notes", indices = [Index("bookId")])

@@ -193,6 +193,8 @@ data class AppSettings(
     val updateFolder: String = "",
     // Чтение вслух
     val ttsEngine: String = "",
+    /** Выключенные словари. */
+    val dictionariesOff: Set<String> = emptySet(),
     val ttsVoice: String = "",
     /** Реплики героев — другими голосами. Пустой голос подбирается сам. */
     val ttsRoles: Boolean = false,

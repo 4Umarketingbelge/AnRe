@@ -634,6 +634,17 @@
     <string name="audio_progress">Recording chapter %1$d of %2$d</string>
     <string name="audio_done">Audio files ready: %1$d</string>
     <string name="audio_failed">Recording stopped. Check the voice and the folder, then start again: finished chapters are kept.</string>
+    <string name="words_saved">Words</string>
+    <string name="save_word">Save</string>
+    <string name="word_not_found">Not in the dictionaries on this device.</string>
+    <string name="other_app">Open in another app</string>
+    <string name="word_dictionaries">Word dictionary</string>
+    <string name="word_dictionaries_short">Meanings and translation without internet</string>
+    <string name="word_dictionaries_hint">Hold a word in a book to see its meaning. You can add your own dictionaries: StarDict, Lingvo DSL, dictd or a plain list. Select all files of the dictionary at once, or a ZIP or TAR.GZ archive.</string>
+    <string name="dictionary_entries">Entries: %1$d</string>
+    <string name="dictionary_added">Dictionary added: %1$s</string>
+    <string name="dictionary_bad">This is not a dictionary AnRe can read, or some of its files are missing.</string>
+    <string name="find_word">Find a word</string>
     <plurals name="books_added">
         <item quantity="one">%d book added</item>
         <item quantity="other">%d books added</item>

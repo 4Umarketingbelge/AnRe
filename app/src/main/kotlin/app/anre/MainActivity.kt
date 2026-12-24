@@ -94,6 +94,7 @@ import kotlinx.serialization.Serializable
 import app.anre.data.TurnStyle
 import app.anre.ui.OpeningCover
 import app.anre.work.WebWorker
+import app.anre.ui.DictionariesScreen
 
 @Serializable
 sealed interface Route {
@@ -105,6 +106,7 @@ sealed interface Route {
     @Serializable data class Diff(val id: String) : Route
     @Serializable data object Notes : Route
     @Serializable data object Rules : Route
+    @Serializable data object Dictionaries : Route
     @Serializable data object Duplicates : Route
     @Serializable data object Checks : Route
     @Serializable data object Year : Route
@@ -272,6 +274,7 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
                     is Route.Diff -> DiffScreen(top.id)
                     Route.Notes -> NotesScreen()
                     Route.Rules -> RulesScreen()
+                    Route.Dictionaries -> DictionariesScreen()
                     Route.Duplicates -> DuplicatesScreen()
                     Route.Checks -> ChecksScreen()
                     Route.Year -> YearScreen()

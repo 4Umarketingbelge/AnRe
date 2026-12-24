@@ -46,7 +46,11 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { localeFilters += listOf("en", "ru") }
+    androidResources {
+        localeFilters += listOf("en", "ru")
+        // Словари читаются прямо из пакета, поэтому лежат в нём без сжатия.
+        noCompress += "adx"
+    }
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {

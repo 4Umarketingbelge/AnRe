@@ -141,6 +141,8 @@ import androidx.compose.ui.graphics.Color
 import app.anre.core.ReadingStats
 import app.anre.core.SessionInfo
 import app.anre.ui.SaveAudio
+import app.anre.ui.DictionaryPanel
+import app.anre.ui.brief
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -254,6 +256,7 @@ fun kindLabel(k: NoteKind?) = when (k) {
     NoteKind.BOOKMARK -> R.string.bookmarks
     NoteKind.HIGHLIGHT -> R.string.highlights
     NoteKind.ERROR -> R.string.remarks
+    NoteKind.WORD -> R.string.words_saved
 }
 
 @Composable
@@ -390,9 +393,24 @@ fun SelectionBar(
         ReaderModel.newId(), model.volume(sel.block.chapter).book.id, kind, color, sel.block.chapter, sel.block.index, sel.rawStart, sel.rawEnd,
         sel.block.raw.text.substring(sel.rawStart, sel.rawEnd.coerceIn(sel.rawStart, sel.block.raw.text.length)), createdAt = System.currentTimeMillis(),
     )
+    // Слово выделено — толкование сразу под ним, без лишних касаний.
+    val off = LocalSettings.current.dictionariesOff
+    var lookup by remember { mutableStateOf(false) }
+    val found by produceState<app.anre.core.DictionaryEntry?>(null, sel.text, off) {
+        value = null
+        if (sel.text.length <= 60 && sel.text.count { it == ' ' } <= 2) value = app.dictionaries.find(sel.text, off).firstOrNull()?.second?.firstOrNull()
+    }
+    fun save(text: String) { val n = note(NoteKind.WORD, 1).copy(comment = text); app.scope.launch { app.dao.save(model.stored(n)) } }
+    if (lookup) Sheet({ lookup = false }) { DictionaryPanel(sel.text) { _, text -> save(text); lookup = false; onClose() } }
     Surface(modifier.fillMaxWidth(), shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(8.dp)) {
             Text("«${sel.text}»", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            found?.let { e ->
+                Row(Modifier.fillMaxWidth().clickable { lookup = true }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(brief(e), Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    TextButton({ save(brief(e)); onClose() }) { Text(stringResource(R.string.save_word)) }
+                }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 val label = stringResource(R.string.highlight)
                 MARK_COLORS.forEachIndexed { i, c ->
@@ -413,10 +431,7 @@ fun SelectionBar(
                 IconAction(Icons.Default.Share, R.string.share) { shareText(context, "«${sel.text}»\n${credit(model.volume(sel.block.chapter).book)}"); onClose() }
                 IconAction(Icons.Default.FormatQuote, R.string.quote_card) { shareQuoteCard(context, model.volume(sel.block.chapter).book, sel.text); onClose() }
                 IconAction(Icons.Default.FindReplace, R.string.replace_word) { rule = Rule(ReaderModel.newId(), RuleKind.DISPLAY, sel.block.raw.text.substring(sel.rawStart, sel.rawEnd), "", model.book.fandom) }
-                IconAction(Icons.Default.Translate, R.string.dictionary) {
-                    val i = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, sel.text).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-                    runCatching { context.startActivity(Intent.createChooser(i, null)) }
-                }
+                IconAction(Icons.Default.Translate, R.string.dictionary) { lookup = true }
                 IconAction(Icons.Default.Headphones, R.string.read_from_here, onClick = onSpeak)
             }
         }
