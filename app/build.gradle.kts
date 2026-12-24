@@ -57,6 +57,8 @@ android {
         // Словари читаются прямо из пакета, поэтому лежат в нём без сжатия.
         noCompress += "adx"
     }
+    // Язык меняется в настройках Android уже после установки, поэтому Google Play не должен отрезать второй перевод.
+    bundle { language { enableSplit = false } }
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {

@@ -55,6 +55,8 @@
 
 **Добавить → Папка с Google Диска или Dropbox**, вставьте ссылку. Папка должна быть открыта по ссылке: на Google Диске — «Все, у кого есть ссылка», в Dropbox — «Поделиться» → «Копировать ссылку». Книги скачиваются вместе с вложенными папками, дубликаты пропускаются, входить в аккаунт не нужно. Кнопка «Найти новые книги» в Опциях докачивает только новое; у Dropbox для этого заново скачивается весь архив папки.
 
+[Политика конфиденциальности](PRIVACY.md).
+
 ## Обновление приложения
 
 **Опции → Обновление AnRe → Обновить.** Новая версия берётся со страницы [выпусков](../../releases) этого проекта. С включённым «Обновлять автоматически» приложение проверяет выпуски раз в сутки.
@@ -110,11 +112,14 @@
 Нужны JDK 21 и Android SDK 36.
 
 ```
-./gradlew :app:assembleDebug                      # APK в app/build/outputs/apk/debug
-./gradlew :core:test :app:testDebugUnitTest       # тесты
-./gradlew :app:testDebugUnitTest -Pscreenshots    # снимки экранов в app/build/screenshots
-ANRE_KEYSTORE=… ANRE_KEYSTORE_PASSWORD=… ./gradlew :app:assembleRelease   # подписанный APK
+./gradlew :app:assembleGithubDebug                # APK в app/build/outputs/apk/github/debug
+./gradlew :core:test :app:testGithubDebugUnitTest # тесты
+./gradlew :app:testGithubDebugUnitTest -Pscreenshots # снимки экранов в app/build/screenshots
+ANRE_KEYSTORE=… ANRE_KEYSTORE_PASSWORD=… ./gradlew :app:assembleGithubRelease   # подписанный APK
+ANRE_KEYSTORE=… ANRE_KEYSTORE_PASSWORD=… ./gradlew :app:bundlePlayRelease       # файл для Google Play
 ```
+
+Сборок две. `github` — та, что лежит в выпусках и обновляется сама. `play` — для Google Play: без самообновления и без англо-русского словаря, этого требуют правила магазина и лицензии. Всё для публикации собрано в [store](store/README.md).
 
 `core` — разбор форматов, поиск, сравнение редакций, замены и распознавание фандомов, без зависимости от Android. `app` — само приложение: Compose, Room, DataStore, WorkManager.
 
