@@ -123,6 +123,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 
 val MARK_COLORS = listOf(0xFFE3BE78, 0xFFA796D0, 0xFF7DB88F, 0xFF76A9D8, 0xFFDC7F78).map(::Color)
 
@@ -198,6 +201,13 @@ fun ReadingWindow(s: AppSettings, paper: Color, bars: Boolean) {
     }
 }
 
+/** Тёплый и более тёмный экран. Цвет умножается на страницу, поэтому чёрное остаётся чёрным. */
+fun Modifier.evening(x: Float): Modifier = if (x <= 0f) this else drawWithContent {
+    drawContent()
+    val k = x.coerceIn(0f, 1f)
+    drawRect(Color(1f - 0.18f * k, 1f - 0.44f * k, 1f - 0.74f * k), blendMode = BlendMode.Multiply)
+}
+
 @Composable
 fun rememberClock(): LocalTime {
     var now by remember { mutableStateOf(LocalTime.now()) }
@@ -237,8 +247,9 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     var locked by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) }
     var hintAt by remember { mutableLongStateOf(0L) }
-    fun flash(t: String) { hint = t; hintAt = System.nanoTime() }
-    LaunchedEffect(hintAt) { delay(900); hint = null }
+    var hintFor by remember { mutableLongStateOf(900L) }
+    fun flash(t: String, millis: Long = 900) { hint = t; hintFor = millis; hintAt = System.nanoTime() }
+    LaunchedEffect(hintAt) { delay(hintFor); hint = null }
 
     // Начался другой том: говорим об этом, ведь переход незаметен.
     var tome by remember(model) { mutableStateOf(model.book.id) }
@@ -247,6 +258,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     ReadingWindow(s, Color(theme.paper), chrome)
     LifecycleResumeEffect(model) { model.begin(); onPauseOrDispose { model.flush() } }
     val rules by app.dao.rules().collectAsState(null)
+    LaunchedEffect(s.looks.keys, s.phrases) { s.wanted().let { if (it != model.wanted) model.wanted = it } }
     LaunchedEffect(rules) { rules?.let { if (it != model.rules) model.rules = it } }
 
     // Скорость чтения этого читателя — для прогноза времени.
@@ -294,7 +306,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
             selection != null -> selection = null
             locked -> locked = false
             chrome -> chrome = false
-            auto -> auto = false
+            auto -> { auto = false; flash(context.getString(R.string.auto_scroll_off)) }
             else -> onClose()
         }
     }
@@ -304,8 +316,32 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
         val sp = speaking ?: return@LaunchedEffect
         if (sp.playing && !view.shows(sp.chapter, sp.block, sp.start)) model.go(Anchor(sp.chapter, sp.block, sp.start), remember = false)
     }
-    val autoSpeed by rememberUpdatedState(s.autoScroll)
-    LaunchedEffect(auto, view, panel) { if (auto && panel == Panel.NONE) view.autoScroll({ autoSpeed }, density.density) }
+    val auto2 by rememberUpdatedState(s)
+    val measured by rememberUpdatedState(wpm)
+    val pace = remember {
+        object : Pace {
+            override val rhythm get() = auto2.rhythm
+            override val dpPerSecond get() = auto2.autoScroll
+            override val wpm get() = (if (measured > 0) measured else ReadingStats.DEFAULT_WPM) * auto2.pace
+            override fun turned(planned: Long, spent: Long, forward: Boolean) { if (auto2.rhythm) app.update { it.copy(pace = Pace.adjust(it.pace, planned, spent, forward)) } }
+        }
+    }
+    // Пока открыто меню или выделен текст, страница стоит на месте.
+    val moving = auto && panel == Panel.NONE && !chrome && selection == null && editing == null && footnote == null && speaking?.playing != true
+    LaunchedEffect(moving, view) { if (moving) { view.autoScroll(pace, density.density); auto = false } }
+
+    // Вечером конец главы — хорошее место, чтобы остановиться.
+    val evening = s.eveningAt(now)
+    var chapterSeen by remember(model) { mutableIntStateOf(model.position.chapter) }
+    LaunchedEffect(model.position.chapter) {
+        val c = model.position.chapter
+        if (c == chapterSeen + 1 && evening >= 0.5f) {
+            model.raw(c)
+            val minutes = ReadingStats.minutesLeft(model.wordsLeftInChapter(), wpm)
+            if (minutes >= 2) flash(context.getString(R.string.good_place_to_stop, context.getString(R.string.minutes, minutes)), 3_500)
+        }
+        chapterSeen = c
+    }
 
     val accent = Color(theme.accent)
     val query = model.search
@@ -393,7 +429,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
         onDragEnd = { v -> if (!locked && selection == null) view.dragEnd(v) },
     )
 
-    Box(Modifier.fillMaxSize().paper(theme)) {
+    Box(Modifier.fillMaxSize().evening(evening * s.eveningStrength).paper(theme)) {
         val cutout = WindowInsets.displayCutout.asPaddingValues()
         val dir = LocalLayoutDirection.current
         val statusHeight = if (s.statusLine.isEmpty()) 0.dp else 26.dp
@@ -412,8 +448,8 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
             val textHeight = with(density) { (maxHeight - top - bottom).toPx() }.toInt().coerceAtLeast(50)
             val frame = remember(left, top, right, bottom, extra, textWidth, textHeight, columns) { Frame(left + extra, top, right + extra, bottom, textWidth, textHeight, columns, gutter) }
             val resolver = LocalFontFamilyResolver.current
-            val set = remember(type, theme, textWidth, textHeight, density) {
-                Typesetter(TextMeasurer(resolver, density, dir, cacheSize = 0), density, app.files.fonts, type, theme, model.book.language, textWidth, textHeight, model::image)
+            val set = remember(type, theme, textWidth, textHeight, density, s.looks, s.phrases) {
+                Typesetter(TextMeasurer(resolver, density, dir, cacheSize = 0), density, app.files.fonts, type, theme, model.book.language, textWidth, textHeight, s.looks, s.phrases, model::image)
             }
             val focus: (DisplayBlock) -> Boolean = { s.focusParagraph && it.key == focusKey }
             when (view) {
@@ -422,7 +458,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
             }
         }
 
-        if (s.statusLine.isNotEmpty()) StatusLine(model, s, theme, now, wpm, notes, (view as? PagedView)?.let { v -> v.pages[v.chapter]?.let { l -> v.index + 1 to l.size } }, Modifier.align(Alignment.BottomCenter).height(statusHeight).then(if (paged) Modifier else Modifier.background(Color(theme.paper))))
+        if (s.statusLine.isNotEmpty()) StatusLine(model, s, theme, evening >= 0.5f, now, wpm, notes, (view as? PagedView)?.let { v -> v.pages[v.chapter]?.let { l -> v.index + 1 to l.size } }, Modifier.align(Alignment.BottomCenter).height(statusHeight).then(if (paged) Modifier else Modifier.background(Color(theme.paper))))
         if (s.dim > 0) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = s.dim.coerceIn(0f, 0.8f))))
 
         hint?.let {
@@ -505,7 +541,7 @@ private fun WindowInsets.onlyTop() = androidx.compose.foundation.layout.WindowIn
 private fun WindowInsets.onlyBottom() = androidx.compose.foundation.layout.WindowInsets(bottom = getBottom(LocalDensity.current))
 
 @Composable
-private fun StatusLine(model: ReaderModel, s: AppSettings, theme: PageTheme, now: LocalTime, wpm: Int, notes: List<Note>, page: Pair<Int, Int>?, modifier: Modifier) {
+private fun StatusLine(model: ReaderModel, s: AppSettings, theme: PageTheme, late: Boolean, now: LocalTime, wpm: Int, notes: List<Note>, page: Pair<Int, Int>?, modifier: Modifier) {
     val ink = Color(theme.ink).copy(alpha = 0.6f)
     val context = LocalContext.current
     val battery = remember(now) { context.getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 0 }
@@ -517,7 +553,7 @@ private fun StatusLine(model: ReaderModel, s: AppSettings, theme: PageTheme, now
         T(if (StatusItem.CHAPTER in s.statusLine) model.index.chapters[a.chapter].title else "", Modifier.weight(1f))
         page?.let { (n, of) -> T("$n/$of") }
         if (notes.any { it.kind == NoteKind.BOOKMARK && it.chapter == a.chapter && it.block == a.block }) T("◆")
-        if (StatusItem.TIME_LEFT in s.statusLine) T(stringResource(R.string.left_in_chapter, duration(ReadingStats.minutesLeft(model.wordsLeftInChapter(), wpm))))
+        if (late || StatusItem.TIME_LEFT in s.statusLine) T(stringResource(R.string.left_in_chapter, duration(ReadingStats.minutesLeft(model.wordsLeftInChapter(), wpm))))
         if (StatusItem.PERCENT in s.statusLine) T("%.1f%%".format(model.progress * 100))
     }
 }

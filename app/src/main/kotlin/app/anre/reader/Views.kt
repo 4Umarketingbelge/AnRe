@@ -55,6 +55,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.anre.core.Rhythm
+import kotlin.math.pow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Общие действия двух режимов чтения. */
 interface ReadingView {
@@ -63,7 +67,26 @@ interface ReadingView {
     fun dragEnd(velocity: Float) {}
     /** Стоит ли место на экране: озвучка листает, только когда предложение ушло за край. */
     fun shows(chapter: Int, block: Int, rawOffset: Int): Boolean
-    suspend fun autoScroll(dpPerSecond: () -> Float, density: Float)
+    /** Двигает текст сам. Возвращается, когда книга кончилась. */
+    suspend fun autoScroll(pace: Pace, density: Float)
+}
+
+/** Скорость автопрокрутки: ровная или в ритме чтения. */
+interface Pace {
+    val rhythm: Boolean
+    val dpPerSecond: Float
+    val wpm: Float
+    /** Читатель перелистнул сам: через [spent] мс вместо [planned]. */
+    fun turned(planned: Long, spent: Long, forward: Boolean)
+
+    companion object {
+        /** Поправка к скорости после ручного перелистывания. Осторожная: одно нетерпеливое касание ничего не решает. */
+        fun adjust(pace: Float, planned: Long, spent: Long, forward: Boolean): Float = when {
+            !forward -> pace * 0.92f
+            spent < 1_000 || planned <= spent -> pace
+            else -> pace * (planned.toFloat() / spent).pow(0.25f).coerceAtMost(1.25f)
+        }.coerceIn(0.4f, 3f)
+    }
 }
 
 class Frame(val left: Dp, val top: Dp, val right: Dp, val bottom: Dp, val width: Int, val height: Int, val columns: Int, val gutter: Dp)
@@ -220,12 +243,28 @@ class PagedView(private val model: ReaderModel, private val scope: CoroutineScop
         }
     }
 
-    override suspend fun autoScroll(dpPerSecond: () -> Float, density: Float) {
+    /** Сколько времени нужно на текст, который сейчас на экране. */
+    private fun reading(wpm: Float): Long = spread(chapter, index).sumOf { p ->
+        p.slices.sumOf { s -> if (s.item.layout == null) (if (s.item.image != null) 5_000L else 400L) else Rhythm.millis(s.item.block.shown.substring(s.startOffset, s.endOffset), wpm) }
+    }
+
+    override suspend fun autoScroll(pace: Pace, density: Float) {
         while (true) {
-            // Время страницы — как если бы её высота прокручивалась с той же скоростью.
-            val dp = height / density * step
-            delay((dp / dpPerSecond().coerceAtLeast(1f) * 1000).toLong().coerceIn(2_000, 600_000))
+            snapshotFlow { pages[chapter] }.first { it != null }
+            val here = chapter to index
+            // Ровный ход: время страницы — как если бы её высота прокручивалась с той же скоростью.
+            val planned = if (pace.rhythm) reading(pace.wpm).coerceIn(1_500, 600_000) else (height / density * step / pace.dpPerSecond.coerceAtLeast(1f) * 1000).toLong().coerceIn(2_000, 600_000)
+            var spent = 0L
+            var changed = false
+            while (spent < planned) {
+                val part = minOf(200L, planned - spent)
+                delay(part)
+                spent += part
+                if (chapter to index != here) { changed = true; break }
+            }
+            if (changed) { pace.turned(planned, spent, chapter > here.first || chapter == here.first && index > here.second); continue }
             turn(1)
+            withTimeoutOrNull(3_000) { snapshotFlow { chapter to index }.first { it != here } } ?: return
         }
     }
 }
@@ -389,14 +428,33 @@ class ScrollView(private val model: ReaderModel, private val scope: CoroutineSco
         return item.offset + y > 0 && item.offset + y < list.layoutInfo.viewportEndOffset * 0.9f
     }
 
-    override suspend fun autoScroll(dpPerSecond: () -> Float, density: Float) {
+    /** Скорость в точках за секунду, при которой абзац у линии взгляда пройдёт ровно за время его чтения. */
+    private fun rhythm(wpm: Float): Float? {
+        val info = list.layoutInfo
+        val eye = info.viewportStartOffset + (info.viewportEndOffset - info.viewportStartOffset) / 3
+        val item = info.visibleItemsInfo.firstOrNull { it.offset + it.size > eye } ?: return null
+        val b = flat.getOrNull(item.index) ?: return null
+        val ms = if (b.shown.isBlank()) 2_500L else Rhythm.millis(b.shown, wpm)
+        return item.size * 1000f / ms.coerceAtLeast(200)
+    }
+
+    override suspend fun autoScroll(pace: Pace, density: Float) {
         var before = withFrameNanos { it }
         var rest = 0f
+        var speed = -1f
         while (kotlin.coroutines.coroutineContext.isActive) {
             val now = withFrameNanos { it }
-            rest += dpPerSecond() * density * (now - before) / 1e9f
+            val dt = ((now - before) / 1e9f).coerceIn(0f, 0.25f)
             before = now
-            if (rest >= 1f) { val d = rest.toInt(); rest -= d; list.scrollBy(d.toFloat()) }
+            val target = if (pace.rhythm) rhythm(pace.wpm) ?: speed.coerceAtLeast(0f) else pace.dpPerSecond * density
+            // Между абзацами скорость меняется плавно: рывок сбивает взгляд.
+            speed = if (speed < 0) target else speed + (target - speed) * (dt / 0.8f).coerceAtMost(1f)
+            rest += speed * dt
+            if (rest >= 1f) {
+                val d = rest.toInt()
+                rest -= d
+                if (list.scrollBy(d.toFloat()) == 0f && !list.canScrollForward && chapters.lastOrNull()?.index == model.index.chapters.lastIndex) return
+            }
         }
     }
 }

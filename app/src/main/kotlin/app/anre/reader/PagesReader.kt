@@ -145,7 +145,7 @@ fun PagesReader(book: Book, startPage: Int?, onClose: () -> Unit, onOpenBook: (S
     }
 
     Box(
-        Modifier.fillMaxSize().background(paper).pointerInput(Unit) {
+        Modifier.fillMaxSize().evening(s.eveningAt(rememberClock()) * s.eveningStrength).background(paper).pointerInput(Unit) {
             detectTapGestures(
                 onDoubleTap = { if (zoom > 1f) { zoom = 1f; pan = Offset.Zero } else zoom = 2.2f },
                 onTap = { p ->

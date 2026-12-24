@@ -14,6 +14,8 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.LocalTime
+import app.anre.core.Evening
+import app.anre.core.TextKind
 
 val AppJson = Json { ignoreUnknownKeys = true; encodeDefaults = false; coerceInputValues = true }
 
@@ -64,6 +66,23 @@ data class Typography(
     val publisherStyles: Boolean = true,
 )
 
+/** Как показывать особый текст. [tone] — номер оттенка, 0 — обычные чернила. */
+@Serializable
+data class Look(val tone: Int = 0, val italic: Boolean = false, val bold: Boolean = false, val font: String = "", val back: Boolean = false) {
+    companion object {
+        fun default(k: TextKind) = when (k) {
+            TextKind.SPEECH -> Look(tone = 2)
+            TextKind.THOUGHT -> Look(tone = 4, italic = true)
+            TextKind.LETTER -> Look(italic = true, back = true)
+            TextKind.CHAT -> Look(font = "sans", back = true)
+            TextKind.PHRASE -> Look(tone = 1, bold = true)
+        }
+    }
+}
+
+@Serializable
+data class PhraseLook(val text: String, val look: Look)
+
 @Serializable
 data class QuickProfile(val id: String, val theme: String, val type: Typography, val brightness: Float = -1f, val dim: Float = 0f, val name: String = "") {
     companion object {
@@ -106,6 +125,9 @@ data class AppSettings(
     val night: Boolean = false,
     val nightFrom: Int = 21 * 60,
     val dayFrom: Int = 7 * 60,
+    /** К ночи экран теплеет и темнеет. */
+    val evening: Boolean = false,
+    val eveningStrength: Float = 0.6f,
     // Чтение
     val mode: ReadMode = ReadMode.PAGES,
     val turn: TurnStyle = TurnStyle.SLIDE,
@@ -122,7 +144,13 @@ data class AppSettings(
     val dim: Float = 0f,
     val statusLine: Set<StatusItem> = setOf(StatusItem.CLOCK, StatusItem.CHAPTER, StatusItem.PERCENT, StatusItem.TIME_LEFT),
     val focusParagraph: Boolean = false,
+    /** Своё оформление для реплик, мыслей, писем и переписки; пусто — всё как в книге. */
+    val looks: Map<TextKind, Look> = emptyMap(),
+    val phrases: List<PhraseLook> = emptyList(),
     val autoScroll: Float = 30f,
+    /** Автопрокрутка подстраивается под сложность текста и скорость читателя. */
+    val rhythm: Boolean = true,
+    val pace: Float = 1f,
     val wordForms: Boolean = true,
     // Главная и полка
     val home: List<HomeBlock> = HomeBlock.entries,
@@ -179,6 +207,9 @@ data class AppSettings(
         HomeBlock.entries.forEachIndexed { i, b -> if (b !in out) out.add(i.coerceAtMost(out.size), b) }
         return out
     }
+
+    /** Насколько сейчас вечер: 0 — день, 1 — ночь. */
+    fun eveningAt(now: LocalTime): Float = if (!evening || eink) 0f else Evening.level(now.hour * 60 + now.minute, nightFrom, dayFrom)
 
     fun joins(b: Book) = b.series.isNotBlank() && b.series.trim().lowercase() in joined && !b.bookFormat.isPaged
     fun join(series: String, on: Boolean) = series.trim().lowercase().let { copy(joined = if (on) joined + it else joined - it) }

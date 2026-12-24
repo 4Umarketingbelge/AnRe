@@ -138,6 +138,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
+import app.anre.core.ReadingStats
+import app.anre.core.SessionInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -164,7 +166,10 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
             }
         }
         Panel.AUTO -> Sheet(onClose) {
-            SliderRow(stringResource(R.string.speed), s.autoScroll, 5f..150f, s.autoScroll.toInt().toString()) { v -> app.update { it.copy(autoScroll = v) } }
+            val own by produceState(0) { value = ReadingStats.wordsPerMinute(app.dao.allSessions().map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
+            SwitchRow(stringResource(R.string.rhythm), s.rhythm, stringResource(R.string.rhythm_hint)) { on -> app.update { it.copy(rhythm = on) } }
+            if (s.rhythm) SliderRow(stringResource(R.string.speed), s.pace, 0.4f..3f, stringResource(R.string.wpm, ((if (own > 0) own else ReadingStats.DEFAULT_WPM) * s.pace).toInt())) { v -> app.update { it.copy(pace = v) } }
+            else SliderRow(stringResource(R.string.speed), s.autoScroll, 5f..150f, s.autoScroll.toInt().toString()) { v -> app.update { it.copy(autoScroll = v) } }
             Hint(stringResource(R.string.auto_scroll_hint), Modifier.padding(horizontal = 20.dp))
             Button(onClose, Modifier.padding(20.dp)) { Text(stringResource(R.string.start)) }
         }

@@ -31,6 +31,11 @@ import app.anre.data.BookFiles
 import app.anre.data.PageTheme
 import app.anre.data.Typography
 import java.io.File
+import androidx.compose.ui.graphics.lerp
+import app.anre.core.KindSpan
+import app.anre.core.TextKind
+import app.anre.data.Look
+import app.anre.data.PhraseLook
 
 object Fonts {
     val BUILT_IN = listOf("literata", "ptserif", "sans", "mono")
@@ -121,6 +126,10 @@ class Measured(
     }
 }
 
+/** Оттенки для своего оформления. Смешиваются с чернилами темы, поэтому читаются и днём, и ночью. */
+val TONES = listOf(0xFFC98A1E, 0xFF7B5FC4, 0xFF2F8F5B, 0xFF2F78B8, 0xFFC2483F, 0xFF8A8A8A).map(::Color)
+fun tone(i: Int, theme: PageTheme): Color = TONES.getOrNull(i - 1)?.let { lerp(Color(theme.ink), it, 0.6f) } ?: Color.Unspecified
+
 /** Превращает блоки в строки по настройкам оформления. Не зависит от экрана и годится для фонового потока. */
 class Typesetter(
     private val measurer: TextMeasurer,
@@ -131,6 +140,8 @@ class Typesetter(
     private val language: String,
     private val width: Int,
     private val maxHeight: Int,
+    private val looks: Map<TextKind, Look> = emptyMap(),
+    private val phrases: List<PhraseLook> = emptyList(),
     private val image: (DisplayBlock) -> File?,
 ) {
     private val family = Fonts.family(fontsDir, type.font, type.weight)
@@ -169,6 +180,11 @@ class Typesetter(
         }
         return Measured(b, layout, null, layout.size.width, layout.size.height, before, after, if (type.justify && (t == BlockType.TEXT || t == BlockType.QUOTE || t == BlockType.LIST)) ruler else null)
     }
+
+    private fun look(k: KindSpan): Look? = if (k.kind == TextKind.PHRASE) phrases.getOrNull(k.rule)?.look else looks[k.kind]
+
+    /** Подложка письма или переписки. */
+    fun back(b: DisplayBlock): Color? = b.kinds.firstOrNull { it.kind == TextKind.LETTER || it.kind == TextKind.CHAT }?.let(::look)?.takeIf { it.back }?.let { ink.copy(alpha = 0.07f) }
 
     fun inset(t: BlockType) = if (t == BlockType.QUOTE || t == BlockType.POEM) (em * 1.5f).toInt() else 0
 
@@ -220,6 +236,16 @@ class Typesetter(
                 }
             }
             if (span != null && m.end > m.start) addStyle(span, m.start.coerceIn(0, length), m.end.coerceIn(0, length))
+        }
+        for (k in b.kinds) {
+            val look = look(k) ?: continue
+            if (k.end <= k.start) continue
+            addStyle(SpanStyle(
+                color = tone(look.tone, theme),
+                fontStyle = if (look.italic) FontStyle.Italic else null,
+                fontWeight = if (look.bold) FontWeight((type.weight + 300).coerceAtMost(900)) else null,
+                fontFamily = if (look.font.isEmpty()) null else Fonts.family(fontsDir, look.font, type.weight),
+            ), k.start.coerceIn(0, length), k.end.coerceIn(0, length))
         }
         if (type.wordSpacing > 0f) {
             val gap: TextUnit = (type.letterSpacing + type.wordSpacing).em

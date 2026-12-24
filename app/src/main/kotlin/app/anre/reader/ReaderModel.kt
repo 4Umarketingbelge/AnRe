@@ -43,11 +43,18 @@ import app.anre.tts.Speech
 import app.anre.tts.TtsService
 import java.io.IOException
 import kotlinx.coroutines.flow.first
+import app.anre.core.Dialogue
+import app.anre.core.KindSpan
+import app.anre.core.TextKind
+import app.anre.data.AppSettings
 
 fun Rule.appliesTo(b: Book) = fandom.isBlank() || b.fandom.contains(fandom.trim(), true)
 
+/** Что из особого текста читатель попросил выделять. */
+fun AppSettings.wanted() = looks.keys to phrases.map { it.text }
+
 /** Блок, готовый к показу: замены применены, лишние абзацы уже отброшены. */
-class DisplayBlock(val chapter: Int, val index: Int, val raw: Block, val text: DisplayText) {
+class DisplayBlock(val chapter: Int, val index: Int, val raw: Block, val text: DisplayText, /** Реплики, мысли, письма — по показанному тексту. */ val kinds: List<KindSpan> = emptyList()) {
     val key: String get() = "$chapter:$index"
     val shown: String get() = text.text
 }
@@ -79,6 +86,8 @@ class ReaderModel(val app: AnreApp, val volumes: List<Volume>, opened: Book, rul
 
     var prefs by mutableStateOf(BookPrefs.decode(opened.prefs)); private set
     var rules by mutableStateOf(rules)
+    /** Какие виды текста искать и свои слова читателя. */
+    var wanted by mutableStateOf<Pair<Set<TextKind>, List<String>>>(emptySet<TextKind>() to emptyList())
     var position by mutableStateOf(clamp(global(opened.id, opened.anchor))); private set
     /** Том, который читают сейчас. */
     val book: Book get() = volume(position.chapter).book
@@ -112,7 +121,7 @@ class ReaderModel(val app: AnreApp, val volumes: List<Volume>, opened: Book, rul
     )
 
     /** Меняется всё, от чего зависит разбиение текста на блоки. */
-    val textVersion: Any get() = Triple(prefs.clean, prefs.replacements, rules)
+    val textVersion: Any get() = listOf(prefs.clean, prefs.replacements, rules, wanted)
     private var cachedVersion: Any? = null
 
     /** Глава с диска, мимо памяти: для проходов по всей книге. */
@@ -126,10 +135,17 @@ class ReaderModel(val app: AnreApp, val volumes: List<Volume>, opened: Book, rul
         cache.get(i)?.let { return it }
         val c = raw(i)
         val clean = prefs.clean
+        val look = wanted
         val r = replacer(volume(i).book)
         return withContext(Dispatchers.Default) {
             val hidden = Cleaner.hidden(c, clean)
-            DisplayChapter(i, c.title, c.blocks.mapIndexedNotNull { b, block -> if (b in hidden) null else DisplayBlock(i, b, block, r.apply(block.text)) })
+            val (kinds, phrases) = look
+            val found = if (kinds.isEmpty() && phrases.isEmpty()) null else Dialogue.kinds(c.blocks, kinds, phrases)
+            DisplayChapter(i, c.title, c.blocks.mapIndexedNotNull { b, block ->
+                if (b in hidden) return@mapIndexedNotNull null
+                val text = r.apply(block.text)
+                DisplayBlock(i, b, block, text, found?.get(b).orEmpty().map { it.copy(start = text.toDisplay(it.start), end = text.toDisplay(it.end)) })
+            })
         }.also { if (textVersion == version) cache.put(i, it) }
     }
 
@@ -282,7 +298,8 @@ class ReaderModel(val app: AnreApp, val volumes: List<Volume>, opened: Book, rul
         suspend fun open(app: AnreApp, id: String): ReaderModel? {
             val book = app.dao.book(id)?.let { if (it.ready) it else app.library.prepare(id) } ?: return null
             if (book.status in WAITS) app.library.setStatus(id, BookStatus.READING)
-            val books = if (app.settings.data.first().joins(book)) joinedVolumes(app.dao.allBooks(), book) else listOf(book)
+            val settings = app.settings.data.first()
+            val books = if (settings.joins(book)) joinedVolumes(app.dao.allBooks(), book) else listOf(book)
             return withContext(Dispatchers.IO) {
                 val out = ArrayList<Volume>()
                 var first = 0
@@ -299,7 +316,7 @@ class ReaderModel(val app: AnreApp, val volumes: List<Volume>, opened: Book, rul
                     out += v
                     first += v.index.chapters.size
                 }
-                ReaderModel(app, out, book, app.dao.allRules())
+                ReaderModel(app, out, book, app.dao.allRules()).also { it.wanted = settings.wanted() }
             }
         }
 

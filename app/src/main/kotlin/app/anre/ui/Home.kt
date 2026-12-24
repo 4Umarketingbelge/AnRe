@@ -215,7 +215,7 @@ fun forYou(books: List<Book>, limit: Int = 12): List<Pair<Book, Suggestion>> {
     }
     val fresh = books.filter { it.status in setOf(BookStatus.NEW, BookStatus.PLANNED) && it.openedAt == null && it.problem.isEmpty() && it.rating == 0 }
         // Третий том раньше первого никому не нужен.
-        .filter { b -> previousInSeries(books, b)?.let { it.status == BookStatus.FINISHED } ?: true }
+        .filter { b -> b.series.isBlank() || (b.seriesIndex ?: 1.0) <= 1.0 || previousInSeries(books, b)?.status == BookStatus.FINISHED }
     val byId = fresh.associateBy { it.id }
     return Taste.suggest(read, fresh.map { it.traits() }, limit).map { byId.getValue(it.id) to it }
 }

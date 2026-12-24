@@ -58,6 +58,19 @@ abstract class UiTest {
     protected fun shown(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     protected fun await(text: String) = rule.waitUntil(10_000) { shown(text) }
 
+    /** Прокручивает панель внизу экрана, пока строка не станет видна целиком. */
+    protected fun reveal(text: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+        repeat(60) {
+            val root = rule.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().size.height
+            val at = rule.onAllNodesWithText(text).fetchSemanticsNodes().firstOrNull()?.let { it.positionInRoot.y + it.size.height }
+            if (at != null && at < root * 0.95f) return rule.onAllNodesWithText(text).onFirst()
+            rule.onAllNodes(isRoot()).onFirst().performTouchInput { swipe(Offset(width * 0.5f, height * 0.9f), Offset(width * 0.5f, height * 0.65f), 200) }
+            rule.mainClock.advanceTimeBy(500)
+            rule.waitForIdle()
+        }
+        throw AssertionError("не нашли «$text»")
+    }
+
     /** Прокручивает экран пальцем, пока не появится текст. */
     protected fun seek(text: String) {
         repeat(40) {
@@ -84,18 +97,24 @@ abstract class UiTest {
 
     protected fun shot(name: String) {
         val dir = System.getProperty("anre.screenshots").orEmpty().ifEmpty { return }
-        rule.waitForIdle()
         File(dir).mkdirs()
+        val bitmap = picture()
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** То, что сейчас на экране. */
+    protected fun picture(): Bitmap {
+        rule.waitForIdle()
         // Панели и диалоги живут в отдельных окнах: рисуем все окна по порядку.
         val views = rule.onAllNodes(isRoot()).fetchSemanticsNodes().map { (it.root as ViewRootForTest).view.rootView }.distinct()
-        rule.runOnUiThread {
+        return rule.runOnUiThread<Bitmap> {
             val bitmap = Bitmap.createBitmap(views[0].width, views[0].height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             for (v in views) {
                 val at = IntArray(2).also(v::getLocationOnScreen)
                 canvas.withTranslation(at[0].toFloat(), at[1].toFloat()) { v.draw(this) }
             }
-            File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap
         }
     }
 

@@ -181,6 +181,7 @@ fun StyleEditor(themeId: String, type: Typography, onTheme: (String) -> Unit, on
     SwitchRow(stringResource(R.string.justify), type.justify) { onType(type.copy(justify = it)) }
     SwitchRow(stringResource(R.string.hyphens), type.hyphens) { onType(type.copy(hyphens = it)) }
     SwitchRow(stringResource(R.string.publisher_styles), type.publisherStyles, stringResource(R.string.publisher_styles_hint)) { onType(type.copy(publisherStyles = it)) }
+    LooksEditor()
 
     theme?.let { t ->
         ThemeDialog(t, exists = s.customThemes.any { it.id == t.id }, onClose = { theme = null }, onDelete = {
@@ -341,7 +342,9 @@ fun SettingsScreen() {
                 SwitchRow(stringResource(R.string.cover_colors), s.coverColors, stringResource(R.string.cover_colors_hint), enabled = !s.eink) { v -> set { it.copy(coverColors = v) } }
                 ActionRow(stringResource(R.string.page_style), stringResource(R.string.page_style_hint)) { style = true }
                 SwitchRow(stringResource(R.string.schedule), s.schedule, stringResource(R.string.schedule_hint, clock(s.nightFrom), clock(s.dayFrom))) { v -> set { it.copy(schedule = v, night = false) } }
-                if (s.schedule) {
+                SwitchRow(stringResource(R.string.evening_mode), s.evening, stringResource(R.string.evening_mode_hint, clock(s.nightFrom)), enabled = !s.eink) { v -> set { it.copy(evening = v) } }
+                if (s.evening) SliderRow(stringResource(R.string.evening_strength), s.eveningStrength, 0.2f..1f, percent(s.eveningStrength)) { v -> set { it.copy(eveningStrength = v) } }
+                if (s.schedule || s.evening) {
                     SliderRow(stringResource(R.string.night_from), s.nightFrom.toFloat(), 0f..1425f, clock(s.nightFrom)) { v -> set { it.copy(nightFrom = Math.round(v / 15) * 15) } }
                     SliderRow(stringResource(R.string.day_from), s.dayFrom.toFloat(), 0f..1425f, clock(s.dayFrom)) { v -> set { it.copy(dayFrom = Math.round(v / 15) * 15) } }
                 }

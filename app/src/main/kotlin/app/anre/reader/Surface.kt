@@ -41,6 +41,7 @@ import app.anre.data.BookFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import androidx.compose.ui.geometry.CornerRadius
 
 /** Выделение внутри одного абзаца; границы — по показанному тексту. */
 data class Selection(val block: DisplayBlock, val start: Int, val end: Int) {
@@ -102,7 +103,9 @@ fun SliceView(slice: Slice, set: Typesetter, hits: Hits, tints: List<Tint>, focu
         layout != null -> {
             val shown = AnnotatedString(item.block.shown.substring(slice.startOffset, slice.endOffset))
             val accent = Color(set.theme.accent)
+            val back = set.back(item.block)
             Canvas(base.semantics { text = shown }) {
+                if (back != null) drawRoundRect(back, Offset(-8.dp.toPx(), 0f), Size(size.width + 16.dp.toPx(), size.height), CornerRadius(6.dp.toPx()))
                 if (focus) drawRect(accent.copy(alpha = 0.10f), Offset(-6.dp.toPx(), 0f), Size(size.width + 12.dp.toPx(), size.height))
                 clipRect(left = -size.width, right = size.width * 2) {
                     translate(top = -slice.top) {
