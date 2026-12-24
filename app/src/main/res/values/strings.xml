@@ -664,6 +664,15 @@
     <string name="go_there">Go</string>
     <string name="stay_here">Stay here</string>
     <string name="page_broken">Page %1$d is damaged and cannot be shown</string>
+    <string name="free_libraries">Free libraries</string>
+    <string name="free_libraries_hint">Books here are free and shared with permission or out of copyright. Tap to look inside.</string>
+    <string name="lib_wikisource">Russian · thousands of classic novels, stories, plays and fairy tales, with search</string>
+    <string name="lib_gutenberg">Mostly English · over 75,000 classic books, with search</string>
+    <string name="lib_wikisource_en">English · about 700 proofread books</string>
+    <string name="cat_pin">Keep in catalogues</string>
+    <string name="cat_unpin">Remove from catalogues</string>
+    <string name="cat_pinned">Added to your catalogues</string>
+    <string name="cat_unpinned">Removed from your catalogues</string>
     <plurals name="books_added">
         <item quantity="one">%d book added</item>
         <item quantity="other">%d books added</item>

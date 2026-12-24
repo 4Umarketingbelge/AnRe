@@ -63,7 +63,7 @@ class ParsersTest {
         ".epub",
         "mimetype" to "application/epub+zip".toByteArray(),
         "META-INF/container.xml" to """<container><rootfiles><rootfile full-path="OPS/c.opf"/></rootfiles></container>""".toByteArray(),
-        "OPS/c.opf" to """<package xmlns:dc="x"><metadata><dc:title>Книга</dc:title><dc:creator>Автор</dc:creator><dc:language>ru-RU</dc:language>
+        "OPS/c.opf" to """<package xmlns:dc="x"><metadata><dc:title>Книга</dc:title><dc:creator>автор Иван Автор (1880—1932)</dc:creator><dc:language>ru-RU</dc:language>
             <meta name="calibre:series" content="Цикл"/><meta name="calibre:series_index" content="3.0"/></metadata>
             <manifest><item id="a" href="z%20first.xhtml" media-type="application/xhtml+xml"/><item id="b" href="a.xhtml" media-type="application/xhtml+xml"/>
             <item id="n" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/><item id="i" href="i/p.png" media-type="image/png" properties="cover-image"/></manifest>
@@ -80,6 +80,7 @@ class ParsersTest {
         assertEquals(listOf("Первая" to 0, "Вторая" to 0, "Третья" to 1), book.chapters.map { it.title to it.level })
         assertEquals("Цикл" to 3.0, book.meta.series to book.meta.seriesIndex)
         assertEquals("ru", book.meta.language)
+        assertEquals("Иван Автор", book.meta.author)
         assertEquals("Сноска", book.notes["OPS/a.xhtml#n1"])
         assertEquals(listOf("OPS/i/p.png"), assets)
         assertEquals("OPS/i/p.png", book.cover)

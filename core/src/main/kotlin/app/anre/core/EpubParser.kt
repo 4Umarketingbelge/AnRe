@@ -132,13 +132,16 @@ internal class EpubParser(private val zip: ZipSource, private val sink: AssetSin
         return item?.path?.takeIf { it in zip && item.type.startsWith("image/") }
     }
 
+    /** Викитека пишет в имя автора его роль и годы жизни. */
+    private val ROLE = Regex("""^авторъ? | \(\d{4}[—–-]\d{4}\)$""")
+
     private fun meta(opf: Document): BookMeta {
         fun all(name: String) = opf.allNamed(name).filter { it.tagName().startsWith("dc:", true) }.map { it.text() }.filter { it.isNotBlank() }
         fun named(name: String) = opf.allNamed("meta").firstOrNull { it.attr("name") == name }?.attr("content")
         fun prop(name: String) = opf.allNamed("meta").firstOrNull { it.attr("property") == name }?.text()
         return BookMeta(
             title = all("title").firstOrNull().orEmpty(),
-            author = all("creator").joinToString(", "),
+            author = all("creator").joinToString(", ") { it.replace(ROLE, "") },
             series = named("calibre:series") ?: prop("belongs-to-collection").orEmpty(),
             seriesIndex = (named("calibre:series_index") ?: prop("group-position"))?.toDoubleOrNull(),
             genre = all("subject").joinToString(", "),

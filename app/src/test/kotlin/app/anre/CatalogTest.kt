@@ -37,6 +37,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import app.anre.core.Wikisource
+import app.anre.data.HttpError
+import app.anre.data.Sources
 
 /** Каталог, устроенный как большие русские библиотеки: 20 книг на страницу, первой у книги идёт ссылка на автора. */
 @Config(qualifiers = "ru-w393dp-h873dp-xxhdpi")
@@ -134,6 +137,61 @@ class CatalogTest : UiTest() {
             await("Уже на полке")
             assertEquals(1, asked.count { p -> p == "/opds/new/0" })
         }
+    }
+
+    /** Известные библиотеки видны сразу, а нужный раздел любого каталога закрепляется рядом с ними. */
+    @Test fun librariesAndPinnedSections() {
+        settings { it.copy(network = true) }
+        runBlocking { app.sources.addFeed("$root/opds") }
+        fun feeds() = runBlocking { app.dao.allFeeds() }.map { it.title }.sorted()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            await("Сеть"); tap("Сеть")
+            await("Бесплатные библиотеки"); shot("55-libraries")
+            seek("Викитека"); tap("Викитека")
+            // Разделы Викитеки известны заранее, запрос к сайту для них не нужен.
+            await("Романы"); await("Повести"); shot("56-wikisource")
+            awaitButton("Закрепить в каталогах")
+            rule.onNodeWithContentDescription("Закрепить в каталогах").performClick()
+            eventually("каталог закреплён") { feeds() == listOf("Библиотека", "Викитека") }
+            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
+            await("Бесплатные библиотеки")
+            seek("Библиотека"); tap("Библиотека")
+            await("Новинки"); tap("Новинки"); await("Книга 1")
+            awaitButton("Закрепить в каталогах")
+            rule.onNodeWithContentDescription("Закрепить в каталогах").performClick()
+            eventually("раздел закреплён") { feeds() == listOf("Библиотека", "Викитека", "Новинки") }
+            awaitButton("Убрать из каталогов"); shot("57-pinned")
+            rule.onNodeWithContentDescription("Убрать из каталогов").performClick()
+            eventually("раздел убран") { feeds() == listOf("Библиотека", "Викитека") }
+        }
+    }
+
+    /** Викитека просит заходить реже: ждём, сколько сказано, и показываем книги, а не ошибку. */
+    @Test fun busySiteIsAskedAgain() = runBlocking<Unit> {
+        val tried = ArrayList<String>()
+        var wait = "1"
+        val http = Http(app, open = { url ->
+            tried += url
+            val body = (if (tried.size < 3) "too many" else """{"query":{"pages":[{"title":"На Луне (Циолковский)","index":1}]}}""").toByteArray()
+            object : HttpURLConnection(URL(url)) {
+                override fun getResponseCode() = if (body.size < 10) 429 else 200
+                override fun getInputStream() = body.inputStream()
+                override fun getContentLengthLong() = body.size.toLong()
+                override fun getContentType() = "application/json"
+                override fun getHeaderField(name: String?): String? = wait.takeIf { name == "Retry-After" }
+                override fun disconnect() = Unit
+                override fun usingProxy() = false
+                override fun connect() = Unit
+            }
+        }) { true }
+        val sources = Sources(app.library, http)
+        val novels = sources.feed(Wikisource.ROOT).entries.first { it.title == "Романы" }.navigation!!.url
+        assertTrue(tried.isEmpty())
+        assertEquals("На Луне", sources.feed(novels).entries.single().title)
+        assertEquals(listOf(novels, novels, novels), tried)
+        // Долгого ожидания без объяснений быть не должно.
+        wait = "600"; tried.clear()
+        assertEquals(429, assertFailsWith<HttpError> { sources.feed(novels) }.code)
     }
 
     @Test fun webPageIsNotTakenForABook() = runBlocking<Unit> {

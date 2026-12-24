@@ -34,6 +34,7 @@ class FeedPages(private val url: String, private val sources: Sources, private v
         private set
     private val seen = HashSet<String>()
     private val visited = HashSet<String>()
+    private var blank = 0
 
     fun load() {
         val from = next ?: return
@@ -47,8 +48,9 @@ class FeedPages(private val url: String, private val sources: Sources, private v
                 visited += from
                 val fresh = f.entries.filter { seen.add(it.id + "\n" + it.title) }
                 entries.addAll(fresh)
-                // Страница, которая ведёт по кругу или повторяет прежнюю, — это конец списка.
-                next = f.next?.takeIf { it !in visited && fresh.isNotEmpty() }
+                // Страница, которая ведёт по кругу или повторяет прежнюю, — это конец списка. Пустых страниц подряд терпим немного.
+                blank = if (f.entries.isEmpty()) blank + 1 else 0
+                next = f.next?.takeIf { it !in visited && (fresh.isNotEmpty() || blank in 1..3) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -61,7 +63,7 @@ class FeedPages(private val url: String, private val sources: Sources, private v
 
     fun refresh() {
         if (loading) return
-        entries.clear(); seen.clear(); visited.clear()
+        entries.clear(); seen.clear(); visited.clear(); blank = 0
         next = url
         load()
     }

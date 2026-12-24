@@ -52,6 +52,10 @@ import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import app.anre.work.WebWorker
+import androidx.compose.material.icons.filled.Add
+import app.anre.core.FreeLibraries
+import app.anre.core.Wikisource
+import app.anre.data.FeedSource
 
 fun networkMessage(c: Context, e: Exception): String = when (e) {
     is NetworkDisabled -> c.getString(R.string.network_off_hint)
@@ -133,6 +137,18 @@ fun SourcesScreen() {
                     Column(Modifier.weight(1f)) { Text(f.title); Hint((if (f.opds) "OPDS" else "RSS") + " · " + f.url, Modifier) }
                     if (!f.opds) TextButton({ app.scope.launch { app.dao.save(f.copy(subscribed = !f.subscribed)) } }) { Text(stringResource(if (f.subscribed) R.string.subscribed else R.string.subscribe)) }
                     IconAction(Icons.Default.Delete, R.string.delete) { app.scope.launch { app.sources.removeFeed(f.url) } }
+                }
+            }
+            val free = FreeLibraries.all.filter { l -> feeds.none { it.url == l.url } }
+            if (free.isNotEmpty()) {
+                item { Section(stringResource(R.string.free_libraries)) }
+                item { Hint(stringResource(R.string.free_libraries_hint), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp)) }
+                items(free, key = { "free" + it.url }) { l ->
+                    val name = l.title
+                    Row(Modifier.fillMaxWidth().clickable(enabled = s.network) { nav.open(Route.Feed(l.url, name)) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Text(name); Hint(stringResource(when (l.url) { Wikisource.ROOT -> R.string.lib_wikisource; FreeLibraries.GUTENBERG -> R.string.lib_gutenberg; else -> R.string.lib_wikisource_en }), Modifier) }
+                        IconAction(Icons.Default.Add, R.string.cat_pin, enabled = s.network) { app.scope.launch { app.dao.save(FeedSource(l.url, name, opds = true)) } }
+                    }
                 }
             }
             val watched = books.filter { it.subscribed }

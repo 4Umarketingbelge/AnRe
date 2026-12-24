@@ -87,7 +87,7 @@ class ToolsTest {
         val (book, section) = feed.entries
         assertTrue(book.isBook)
         assertNull(book.navigation)
-        assertEquals(listOf("https://e.org/b/7/fb2", "https://e.org/b/7/epub", "https://e.org/b/7/html"), book.downloads.map { it.url })
+        assertEquals(listOf("https://e.org/b/7/fb2", "https://e.org/b/7/epub", "https://e.org/b/7/html", "https://e.org/b/7/mobi"), book.downloads.map { it.url })
         assertEquals(4, book.offers.size)
         assertEquals(listOf("https://e.org/opds/author/5", "https://e.org/opds/sequence/3"), book.related.map { it.url })
         assertEquals("https://e.org/i/7/7/small.jpg", book.cover?.url)

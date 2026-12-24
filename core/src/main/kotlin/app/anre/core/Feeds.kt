@@ -42,7 +42,7 @@ data class FeedEntry(
     private fun rank(t: String) = ORDER.indexOfFirst { it in t }.let { if (it < 0) 99 else it }
 
     private companion object {
-        val ORDER = listOf("fb2", "epub", "fictionbook", "officedocument.wordprocessing", "docx", "rtf", "html", "txt", "text/plain", "comicbook+zip", "pdf")
+        val ORDER = listOf("fb2", "epub", "fictionbook", "officedocument.wordprocessing", "docx", "rtf", "html", "txt", "text/plain", "mobipocket", "amazon", "comicbook", "cbr", "pdf", "djvu")
     }
 }
 
@@ -76,7 +76,7 @@ object FeedParser {
         }
         return Feed(
             root.child("title")?.text().orEmpty(), entries, own.firstOrNull { it.rel == "next" }?.url,
-            own.firstOrNull { it.rel == "search" && "{searchTerms}" in it.url }?.url,
+            own.firstOrNull { it.rel == "search" && "{searchTerms}" in it.url }?.url ?: GUTENBERG.takeIf { base.startsWith("https://www.gutenberg.org/") },
             isOpds = (own + entries.flatMap { it.links }).any { "opds" in it.type || "opds-spec" in it.rel },
             searchInfo = own.firstOrNull { it.rel == "search" && "opensearchdescription" in it.type }?.url,
         )
@@ -90,6 +90,9 @@ object FeedParser {
         doc.select("br, p, div, li").forEach { it.before("\uE000"); it.after("\uE000") }
         return doc.text().split('\uE000').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     }
+
+    /** Описание поиска, на которое ссылается Project Gutenberg, с сайта убрано, а сам поиск работает. */
+    internal const val GUTENBERG = "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}"
 
     /** Шаблон поиска из описания OpenSearch, на которое ссылается каталог. */
     fun searchTemplate(xml: String, baseUrl: String): String? =

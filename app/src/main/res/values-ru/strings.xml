@@ -663,6 +663,15 @@
     <string name="go_there">Перейти</string>
     <string name="stay_here">Остаться</string>
     <string name="page_broken">Страница %1$d повреждена, показать её нельзя</string>
+    <string name="free_libraries">Бесплатные библиотеки</string>
+    <string name="free_libraries_hint">Книги здесь бесплатны: авторские права истекли или автор разрешил. Коснитесь, чтобы заглянуть.</string>
+    <string name="lib_wikisource">Русский язык · тысячи классических романов, рассказов, пьес и сказок, есть поиск</string>
+    <string name="lib_gutenberg">В основном английский · больше 75 тысяч книг классики, есть поиск</string>
+    <string name="lib_wikisource_en">Английский язык · около 700 вычитанных книг</string>
+    <string name="cat_pin">Закрепить в каталогах</string>
+    <string name="cat_unpin">Убрать из каталогов</string>
+    <string name="cat_pinned">Добавлено в ваши каталоги</string>
+    <string name="cat_unpinned">Убрано из ваших каталогов</string>
     <plurals name="books_added">
         <item quantity="one">Добавлена %d книга</item>
         <item quantity="few">Добавлено %d книги</item>

@@ -64,6 +64,9 @@ import app.anre.data.Insecure
 import app.anre.reader.Sheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import app.anre.data.FeedSource
 
 /** Раздел каталога: сплошной список с обложками. Следующие страницы сайта подгружаются раньше, чем список кончится. */
 @Composable
@@ -76,6 +79,7 @@ fun FeedScreen(url: String, title: String) {
     val pages = remember(url) { app.catalog.pages(url) }
     val list = rememberLazyListState()
     val books by app.books.collectAsState(emptyList())
+    val feeds by app.dao.feeds().collectAsState(null)
     val shelf = remember(books) { books.filter { it.sourceUrl.isNotEmpty() }.associateBy { it.sourceUrl } }
     var query by rememberSaveable { mutableStateOf("") }
     var chosen by remember { mutableStateOf<FeedEntry?>(null) }
@@ -96,7 +100,17 @@ fun FeedScreen(url: String, title: String) {
         }
     }
 
-    Screen(title.ifBlank { pages.title }, nav::back, actions = { IconAction(Icons.Default.Refresh, R.string.refresh, enabled = !pages.loading) { pages.refresh() } }) { m ->
+    Screen(title.ifBlank { pages.title }, nav::back, actions = {
+        // Нужный раздел большого каталога открывается с вкладки «Сеть» одним касанием.
+        val pinned = feeds?.any { it.url == url }
+        if (pinned != null && pages.entries.isNotEmpty()) IconAction(if (pinned) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, if (pinned) R.string.cat_unpin else R.string.cat_pin) {
+            app.scope.launch {
+                if (pinned) app.sources.removeFeed(url) else app.dao.save(FeedSource(url, title.ifBlank { pages.title }.ifBlank { url }, opds = true))
+                snackbar.showSnackbar(context.getString(if (pinned) R.string.cat_unpinned else R.string.cat_pinned))
+            }
+        }
+        IconAction(Icons.Default.Refresh, R.string.refresh, enabled = !pages.loading) { pages.refresh() }
+    }) { m ->
         LazyColumn(m, list) {
             if (pages.search != null || pages.searchInfo != null) item(key = "search") {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

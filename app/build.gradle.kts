@@ -18,7 +18,7 @@ android {
         targetSdk = 36
         // GitHub передаёт номер своей сборки, поэтому каждая следующая новее предыдущей.
         versionCode = (project.findProperty("buildNumber") as String?)?.toInt() ?: 30100
-        versionName = "3.0.0-alpha06"
+        versionName = "3.0.0-alpha07"
     }
     // Ключ подписи в репозитории не хранится: путь и пароль приходят из окружения.
     val keystore = System.getenv("ANRE_KEYSTORE")?.takeIf { file(it).exists() }

@@ -27,13 +27,16 @@ import app.anre.core.WebPage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.jsoup.nodes.Element
+import app.anre.core.Wikisource
+import app.anre.core.FreeLibraries
 
 class NetworkDisabled : IOException("network is off")
 class BadAddress : IOException("address is not allowed")
 /** Сайт не умеет https. Скачивать ли без шифрования, решает читатель. */
 class Insecure : IOException("https is not supported")
 class NotABook : IOException("got a web page instead of a book")
-class HttpError(val code: Int) : IOException("HTTP $code")
+/** [wait] — через сколько секунд сайт просит зайти снова. */
+class HttpError(val code: Int, val wait: Int? = null) : IOException("HTTP $code")
 
 /** Единственное место, где приложение выходит в сеть, и только после явного разрешения в настройках. */
 class Http(
@@ -67,7 +70,7 @@ class Http(
                     clean = runCatching { c.inputStream.use { it.copyLimited(java.io.ByteArrayOutputStream(), 16 * 1024) } }.isSuccess
                     return@repeat
                 }
-                if (code != 200) throw HttpError(code)
+                if (code != 200) throw HttpError(code, c.getHeaderField("Retry-After")?.trim()?.toIntOrNull())
                 val expected = c.contentLengthLong
                 val got = c.inputStream.use { s -> to.outputStream().use { s.copyLimited(it, limit) } }
                 if (expected >= 0 && got < expected) throw IOException("connection lost")
@@ -96,6 +99,7 @@ class Http(
         val ext = when {
             "fictionbook" in type || "fb2" in type -> "fb2"
             "epub" in type -> "epub"
+            "mobipocket" in type -> "mobi"
             "html" in type -> "html"
             "pdf" in type -> "pdf"
             "zip" in type -> "zip"
@@ -226,18 +230,24 @@ class Sources(private val library: Library, private val http: Http) {
         } finally { temp.delete() }
     }
 
-    /** Короткий обрыв связи — не повод показывать ошибку: раздел запрашивается ещё раз. */
-    suspend fun feed(url: String): Feed = try { read(url) } catch (e: IOException) {
-        if (e is HttpError || e is NetworkDisabled || e is BadAddress || e is Insecure || e is UnknownHostException) throw e
-        delay(1_000)
-        read(url)
+    /** Короткий обрыв связи — не повод показывать ошибку: раздел запрашивается ещё раз. Просьбу сайта подождать несколько секунд выполняем. */
+    suspend fun feed(url: String): Feed {
+        repeat(2) { attempt ->
+            try { return read(url) } catch (e: IOException) {
+                val pause = if (e is HttpError) (e.wait ?: 5).takeIf { e.code == 429 && it <= 20 } ?: throw e else 1
+                if (e !is HttpError && attempt > 0 || e is NetworkDisabled || e is BadAddress || e is Insecure || e is UnknownHostException) throw e
+                delay(maxOf(1, pause) * 1_000L)
+            }
+        }
+        return read(url)
     }
 
     private suspend fun read(url: String): Feed {
+        Wikisource.local(url)?.let { return it }
         val temp = library.files.temp()
         return try {
             val d = http.get(url, temp, 8L * 1024 * 1024)
-            withContext(Dispatchers.Default) { FeedParser.parse(TextDecoder.decode(temp.readBytes()), d.url) }
+            withContext(Dispatchers.Default) { TextDecoder.decode(temp.readBytes()).let { if (Wikisource.owns(url)) Wikisource.parse(it, url) else FreeLibraries.complete(url, FeedParser.parse(it, d.url)) } }
         } finally { temp.delete() }
     }
 
