@@ -238,6 +238,8 @@ class SyncTest : UiTest() {
             tablet.read(8, b.title); tablet.connect()
             assertTrue(app.sync.run())
             eventually("переход к месту с планшета") { current(b).chapter == 8 }
+            // Место в базе меняется раньше страницы: пока новая глава верстается, перелистывание отменяется.
+            await("Абзац 9.1.")
             tablet.read(10, b.title); tablet.go()
             it.onActivity { a -> a.onVolume?.invoke(false) }
             eventually("страница перевёрнута") { current(b).let { x -> x.block > 0 || x.offset > 0 } }

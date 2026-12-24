@@ -69,7 +69,7 @@ android {
             it.maxHeapSize = (project.findProperty("testHeap") as String?) ?: "1536m"
             // Полный стек нужен в журнале GitHub: отчёт оттуда скачать удаётся не всегда.
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
-            // Снимки экранов: ./gradlew :app:testDebugUnitTest -Pscreenshots
+            // Снимки экранов: ./gradlew :app:testGithubDebugUnitTest -Pscreenshots
             it.systemProperty("anre.screenshots", if (project.hasProperty("screenshots")) layout.buildDirectory.dir("screenshots").get().asFile.path else "")
         }
     }
