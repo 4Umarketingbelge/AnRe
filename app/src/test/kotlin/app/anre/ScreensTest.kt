@@ -1,6 +1,8 @@
 package app.anre
 
 import android.content.Intent
+import android.os.Looper
+import java.time.Duration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -267,7 +270,9 @@ class ScreensTest : UiTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Опции")
             rule.onNodeWithText("Опции").performClick()
-            seek("Поблагодарить автора"); shot("16-donate")
+            seek("Поблагодарить автора"); rule.onNodeWithText("Поблагодарить автора").performScrollTo(); shot("16-donate")
+            // Список упёрся в край и пружинит, а часы главного потока сами не идут: пока он не успокоится, касание уходит на остановку пружины.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle()
             rule.onNodeWithText("Поблагодарить автора").performClick()
             rule.waitForIdle()
             val i = shadowOf(app).nextStartedActivity

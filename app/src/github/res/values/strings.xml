@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="donate">Thank the author</string>
+    <string name="donate_hint">AnRe is free and will stay free. If you like it and want to say thanks, here is a link to Boosty.</string>
+</resources>

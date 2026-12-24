@@ -18,7 +18,7 @@ android {
         targetSdk = 36
         // GitHub передаёт номер своей сборки, поэтому каждая следующая новее предыдущей.
         versionCode = (project.findProperty("buildNumber") as String?)?.toInt() ?: 30100
-        versionName = "3.0.0-alpha09"
+        versionName = "3.0.0-alpha10"
     }
     // Ключ подписи в репозитории не хранится: путь и пароль приходят из окружения.
     val keystore = System.getenv("ANRE_KEYSTORE")?.takeIf { file(it).exists() }
@@ -38,6 +38,12 @@ android {
             signingConfig = signingConfigs.findByName("anre")
         }
     }
+    // github — APK со страницы проекта, обновляется сам. play — для Google Play: без самообновления и без словаря под GPL.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") { dimension = "store"; isDefault = true; buildConfigField("boolean", "PLAY", "false") }
+        create("play") { dimension = "store"; buildConfigField("boolean", "PLAY", "true") }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -51,6 +57,8 @@ android {
         // Словари читаются прямо из пакета, поэтому лежат в нём без сжатия.
         noCompress += "adx"
     }
+    // Язык меняется в настройках Android уже после установки, поэтому Google Play не должен отрезать второй перевод.
+    bundle { language { enableSplit = false } }
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {
@@ -61,14 +69,14 @@ android {
             it.maxHeapSize = (project.findProperty("testHeap") as String?) ?: "1536m"
             // Полный стек нужен в журнале GitHub: отчёт оттуда скачать удаётся не всегда.
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
-            // Снимки экранов: ./gradlew :app:testDebugUnitTest -Pscreenshots
+            // Снимки экранов: ./gradlew :app:testGithubDebugUnitTest -Pscreenshots
             it.systemProperty("anre.screenshots", if (project.hasProperty("screenshots")) layout.buildDirectory.dir("screenshots").get().asFile.path else "")
         }
     }
     lint { abortOnError = true }
     // По номеру в имени файла приложение узнаёт на Диске новую версию.
     applicationVariants.all {
-        if (buildType.name == "release") outputs.all {
+        if (buildType.name == "release" && flavorName == "github") outputs.all {
             (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName = "AnRe-$versionName-$versionCode.apk"
         }
     }

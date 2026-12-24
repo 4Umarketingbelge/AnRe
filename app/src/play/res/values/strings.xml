@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="network_hint">Off: AnRe does not go online</string>
+</resources>

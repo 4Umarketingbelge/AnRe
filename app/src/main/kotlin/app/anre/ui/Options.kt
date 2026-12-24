@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.anre.BuildConfig
 import app.anre.R
 
 /** Разделы «Опций» в том порядке, в каком они стоят на экране. */
@@ -26,6 +27,9 @@ enum class SettingsPart(val title: Int, val hint: Int, val icon: ImageVector) {
     PRIVACY(R.string.privacy, R.string.part_privacy, Icons.Default.Lock),
     UPDATES(R.string.updates_title, R.string.part_updates, Icons.Default.SystemUpdate),
 }
+
+/** Приложение из Google Play обновляет сам магазин, поэтому раздела обновлений там нет. */
+val SETTINGS_PARTS: List<SettingsPart> = SettingsPart.entries.filter { it != SettingsPart.UPDATES || !BuildConfig.PLAY }
 
 /** Настройка, которую можно найти поиском. [target] — строка раздела, к которой прокрутить; null — просто открыть раздел. */
 class Option(val part: SettingsPart, val title: Int, val hint: Int? = null, val target: Int? = title)
@@ -68,7 +72,7 @@ val OPTIONS: List<Option> = buildList {
     with(SettingsPart.UPDATES) {
         add(Option(this, R.string.auto_update, R.string.auto_update_hint)); add(Option(this, R.string.beta_updates, R.string.beta_updates_hint)); all(this, R.string.update_folder)
     }
-}
+}.filter { it.part in SETTINGS_PARTS }
 
 private fun plain(s: String) = s.lowercase().replace('ё', 'е')
 

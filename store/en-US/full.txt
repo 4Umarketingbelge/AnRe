@@ -1,0 +1,42 @@
+AnRe is a reader for your own books. It works offline, with no account and no ads.
+
+FORMATS
+EPUB, FB2, DRM-free MOBI and AZW3, PDF, DJVU, TXT, DOCX, HTML, RTF, ODT, Markdown, CBZ and CBR. Add a whole folder at once: duplicates are found for you and the original files stay where they are.
+
+READING
+• Pages or scrolling, two pages side by side on a tablet
+• Eight themes plus your own colours, your own fonts, hyphenation
+• Evening mode: the page grows warmer and darker towards night
+• Auto-scroll that follows your reading pace
+• Notes, bookmarks, coloured highlights and quote cards
+• A book and its translation side by side, paragraph by paragraph
+
+UNDERSTAND AND REMEMBER
+• Look words up without internet in your own StarDict, DSL and dictd dictionaries
+• A Russian explanatory dictionary is built in
+• Saved words come back as cards to review
+• Who is who: characters and places only from the part you have read, no spoilers
+• After a break, AnRe reminds you where you stopped
+
+LISTENING
+• Read aloud with the voices on your device, with separate voices for characters
+• Your own MP3, M4B, M4A, OGG, OPUS and FLAC audiobooks: chapters, speed, sleep timer
+• Switch between the text and the recording
+• Rain, fireplace, forest and sea sounds in the background
+
+LIBRARY
+• Shelves, statuses, series, filters, search in the text of all books
+• Smart shelves that fill themselves
+• Read a series as one book
+• Statistics, goals and a reading calendar
+
+BOOKS FROM THE NETWORK
+Project Gutenberg and Wikisource are already listed. You can add your own OPDS catalogues, Calibre, feeds, and Google Drive or Dropbox folders. Network access stays off until you allow it.
+
+SEVERAL DEVICES
+Your place, ratings and notes stay in step through a file in your own cloud. Books can be sent over home Wi-Fi. Backups go where you choose.
+
+PRIVACY
+AnRe has no server of its own and no analytics. Books, notes and statistics are kept on your device. You can lock the library with a fingerprint, face or passcode.
+
+Interface in English and Russian. Android 8.0 and newer.

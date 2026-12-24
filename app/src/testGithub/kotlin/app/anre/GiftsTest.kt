@@ -9,8 +9,6 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class TestApp : AnreApp() { override val withGifts = false }
-
 /** Книги, вложенные в приложение. */
 class GiftsTest : UiTest() {
     @Test fun giftsStandOnTheShelfOnce() {

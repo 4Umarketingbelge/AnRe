@@ -24,7 +24,9 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug --continue -Pscreenshots
+      - run: ./gradlew :core:test :app:testGithubDebugUnitTest :app:lintGithubDebug :app:lintPlayDebug --continue -Pscreenshots
+      # Код у сборок общий, поэтому у версии для Google Play проверяется только то, чем она отличается.
+      - run: ./gradlew :app:testPlayDebugUnitTest --tests '*PlayTest' --tests '*WordsTest'
       # Gradle печатает в журнал не всё: первопричина бывает в приложенном исключении.
       - if: failure()
         run: grep -hE -A25 "Suppressed:|Caused by:" */build/test-results/*/*.xml | head -400 || true
@@ -58,16 +60,21 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/anre.jks"
             export ANRE_KEYSTORE="$RUNNER_TEMP/anre.jks"
-            ./gradlew :app:assembleRelease -PbuildNumber=$number
-            cp app/build/outputs/apk/release/AnRe-*.apk out/
+            ./gradlew :app:assembleGithubRelease :app:bundlePlayRelease -PbuildNumber=$number
+            cp app/build/outputs/apk/github/release/AnRe-*.apk out/
           else
-            ./gradlew :app:assembleDebug :app:assembleRelease -PbuildNumber=$number
-            cp app/build/outputs/apk/debug/*.apk out/
+            ./gradlew :app:assembleGithubDebug :app:assembleGithubRelease :app:bundlePlayRelease -PbuildNumber=$number
+            cp app/build/outputs/apk/github/debug/*.apk out/
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: AnRe-apk
           path: out/*.apk
+      # Файл для Google Play: туда его загружают вручную. В выпуски на GitHub он не попадает.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnRe-play
+          path: app/build/outputs/bundle/playRelease/*.aab
 
   # Отсюда приложение берёт обновления. Выкладываем только подписанные сборки, прошедшие тесты.
   # Каждая сборка выходит пробной; стабильной её делает stable.yml, тот же файл APK без пересборки.

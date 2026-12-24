@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="donate">Поблагодарить автора</string>
+    <string name="donate_hint">AnRe бесплатна, и такой останется. Если она вам нравится и хочется сказать спасибо, вот ссылка на Boosty.</string>
+</resources>

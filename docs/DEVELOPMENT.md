@@ -7,11 +7,14 @@
 Нужны JDK 21 и Android SDK 36.
 
 ```
-./gradlew :app:assembleDebug                      # APK в app/build/outputs/apk/debug
-./gradlew :core:test :app:testDebugUnitTest       # тесты
-./gradlew :app:testDebugUnitTest -Pscreenshots    # снимки экранов в app/build/screenshots
-ANRE_KEYSTORE=… ANRE_KEYSTORE_PASSWORD=… ./gradlew :app:assembleRelease   # подписанный APK
+./gradlew :app:assembleGithubDebug                # APK в app/build/outputs/apk/github/debug
+./gradlew :core:test :app:testGithubDebugUnitTest # тесты
+./gradlew :app:testGithubDebugUnitTest -Pscreenshots # снимки экранов в app/build/screenshots
+ANRE_KEYSTORE=… ANRE_KEYSTORE_PASSWORD=… ./gradlew :app:assembleGithubRelease   # подписанный APK
+ANRE_KEYSTORE=… ANRE_KEYSTORE_PASSWORD=… ./gradlew :app:bundlePlayRelease       # файл для Google Play
 ```
+
+Сборок две. `github` — та, что лежит в выпусках и обновляется сама. `play` — для Google Play: без самообновления, англо-русского словаря, вложенных книг и строки про донат. Всё для публикации собрано в [store](../store/README.md).
 
 `core` — разбор форматов, поиск, сравнение редакций, замены и распознавание фандомов, без зависимости от Android. `app` — само приложение: Compose, Room, DataStore, WorkManager.
 
@@ -29,7 +32,7 @@ ANRE_KEYSTORE=… ANRE_KEYSTORE_PASSWORD=… ./gradlew :app:assembleRelease   # 
 
 Каждая сборка основной ветки выходит пробной. Когда она проверена на телефоне, запустите **Actions → Сделать стабильной → Run workflow**: тот же APK получат все. Папка Google Диска пробные и стабильные версии не различает.
 
-Приложение узнаёт новую версию по последнему числу в имени файла: `AnRe-3.0.0-alpha09-30120.apk`.
+Приложение узнаёт новую версию по последнему числу в имени файла: `AnRe-3.0.0-alpha10-30120.apk`.
 
 Потерянный ключ не восстановить: без него обновления не встанут поверх установленной версии.
 

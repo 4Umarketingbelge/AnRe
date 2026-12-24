@@ -344,7 +344,7 @@ fun SettingsScreen() {
                 items(found) { o -> ActionRow(stringResource(o.title), stringResource(o.part.title), o.part.icon) { nav.open(Route.Settings(o.part, o.target?.let(context::getString).orEmpty())) } }
                 return@LazyColumn
             }
-            items(SettingsPart.entries) { p -> ActionRow(stringResource(p.title), stringResource(p.hint), p.icon) { nav.open(Route.Settings(p)) } }
+            items(SETTINGS_PARTS) { p -> ActionRow(stringResource(p.title), stringResource(p.hint), p.icon) { nav.open(Route.Settings(p)) } }
             item {
                 val report = remember { CrashLog.file(context).takeIf { it.exists() } }
                 if (report != null) ActionRow(stringResource(R.string.crash_report), stringResource(R.string.crash_report_hint)) {
@@ -352,12 +352,13 @@ fun SettingsScreen() {
                     runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
                 }
             }
-            item { HorizontalDivider(Modifier.padding(top = 16.dp)); ActionRow("AnRe " + BuildConfig.VERSION_NAME, stringResource(R.string.developer, DEVELOPER) + "\n" + stringResource(R.string.about)) { licenses = true } }
             item {
-                ActionRow(stringResource(R.string.donate), stringResource(R.string.donate_hint)) {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, DONATE_URL.toUri())) }
+                ActionRow(stringResource(R.string.privacy_policy), stringResource(R.string.privacy_policy_hint)) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PRIVACY_POLICY.toUri())) }
                 }
             }
+            item { HorizontalDivider(Modifier.padding(top = 16.dp)); ActionRow("AnRe " + BuildConfig.VERSION_NAME, stringResource(R.string.developer, DEVELOPER) + "\n" + stringResource(R.string.about)) { licenses = true } }
+            item { DonateRow() }
         }
     }
     if (licenses) Sheet({ licenses = false }) {
@@ -665,8 +666,9 @@ private fun SyncRows(s: AppSettings) {
     }
 }
 
+/** Ссылка ведёт в ветку по умолчанию, как бы она ни называлась. */
+private const val PRIVACY_POLICY = "https://github.com/4Umarketingbelge/AnRe/blob/HEAD/PRIVACY.md"
 private const val DEVELOPER = "Andrei Pilinoha"
-private const val DONATE_URL = "https://boosty.to/pilangard/donate"
 
 // --- Словари ---
 

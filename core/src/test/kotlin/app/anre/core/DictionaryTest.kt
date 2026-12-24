@@ -99,7 +99,7 @@ class DictionaryTest {
             repeat(300) { d.find("слово$it"); d.find("по") }
             assertTrue(System.nanoTime() - from < 5_000_000_000)
         }
-        Dictionary.open(File(assets, "en-ru.adx")).use { d ->
+        Dictionary.open(File("../app/src/github/assets/dict/en-ru.adx")).use { d ->
             for ((form, word) in mapOf("lighthouses" to "lighthouse", "running" to "run", "went" to "go", "cities" to "city", "glimpsed" to "glimpse")) assertTrue(d.words(form).any { it == word }, "$form: ${d.words(form)}")
         }
     }

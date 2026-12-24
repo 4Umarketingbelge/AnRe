@@ -21,6 +21,7 @@ internal fun AnreApp.finish() {
     scope.cancel()
     val until = System.currentTimeMillis() + 5_000
     while (scope.coroutineContext.job.children.any() && System.currentTimeMillis() < until) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(2) }
+    (this as? TestApp)?.stopWork()
     val report = CrashLog.file(this)
     if (report.exists()) throw AssertionError("Приложение записало отчёт о сбое:\n" + report.readText())
 }

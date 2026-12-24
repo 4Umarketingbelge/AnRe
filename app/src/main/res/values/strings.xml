@@ -350,6 +350,8 @@
     <string name="preparing_left">Copying books and getting covers in the background. Left: %1$d</string>
     <string name="previous">Previous</string>
     <string name="privacy">Privacy and statistics</string>
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="privacy_policy_hint">AnRe collects nothing about you. Opens in the browser</string>
     <string name="profile_sleep">Before sleep</string>
     <string name="profile_street">Outdoors</string>
     <string name="profile_trip">Travel</string>
@@ -599,8 +601,6 @@
     <string name="more_recap">The last paragraphs you read</string>
     <string name="more_before">The last scenes and characters</string>
     <string name="more_author">Length, repetitions and remarks</string>
-    <string name="donate">Thank the author</string>
-    <string name="donate_hint">AnRe is free and will stay free. If you like it and want to say thanks, here is a link to Boosty.</string>
     <string name="map">Map</string>
     <string name="map_hint">Chapters to scale, your notes, and where a character appears. Tap to jump there. Characters are shown only in the part you have read.</string>
     <string name="before_title">In the previous volume</string>
