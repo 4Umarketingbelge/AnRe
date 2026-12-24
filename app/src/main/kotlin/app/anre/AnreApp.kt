@@ -19,12 +19,10 @@ import app.anre.data.Http
 import app.anre.data.Library
 import app.anre.data.MoonImport
 import app.anre.data.Sources
-import app.anre.data.Updater
 import app.anre.data.settingsStore
 import app.anre.work.CheckWorker
 import app.anre.work.CloudWorker
 import app.anre.work.PrepareWorker
-import app.anre.work.UpdateWorker
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +72,6 @@ class AnreApp : Application(), Configuration.Provider {
         Cloud(library, http) { link, title -> settings.updateData { s -> s.copy(clouds = s.clouds.map { if (it.link == link) it.copy(title = title) else it }) } }
     }
     val catalog by lazy { Catalog(sources, scope, cacheDir) }
-    val updater by lazy { Updater(this, Http(this) { true }) }
     val moon by lazy { MoonImport(this, library) }
 
     /** Общий на все экраны список. Пока книги готовятся в фоне, он меняется каждую секунду: перечитывать базу чаще нет смысла. */
@@ -104,10 +101,7 @@ class AnreApp : Application(), Configuration.Provider {
             files.cleanUp()
             if (dao.nextToPrepare(0) != null || library.needsIndex()) PrepareWorker.start(this@AnreApp)
         }
-        scope.launch {
-            settings.data.map { Pair(it.autoUpdate, it.wifiOnly) }.distinctUntilChanged()
-                .collect { (on, wifi) -> UpdateWorker.schedule(this@AnreApp, on, wifi) }
-        }
+        scope.launch { watchForUpdates(this@AnreApp) }
         scope.launch {
             settings.data.map { Triple(it.network && it.backgroundChecks, it.wifiOnly, it.checkHours) }.distinctUntilChanged()
                 .collect { (on, wifi, hours) -> CheckWorker.schedule(this@AnreApp, on, wifi, hours) }

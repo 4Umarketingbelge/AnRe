@@ -350,6 +350,8 @@
     <string name="preparing_left">Copying books and getting covers in the background. Left: %1$d</string>
     <string name="previous">Previous</string>
     <string name="privacy">Privacy and statistics</string>
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="privacy_policy_hint">AnRe collects nothing about you. Opens in the browser</string>
     <string name="profile_sleep">Before sleep</string>
     <string name="profile_street">Outdoors</string>
     <string name="profile_trip">Travel</string>

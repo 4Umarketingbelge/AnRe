@@ -34,11 +34,12 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val app = applicationContext.app
         val s = app.settings.data.first()
         if (!s.autoUpdate) return Result.success()
+        val updater = Updater.of(app)
         try {
-            val found = app.updater.check(s.updateFolder) ?: return Result.success()
-            val apk = app.updater.download(found)
+            val found = updater.check(s.updateFolder) ?: return Result.success()
+            val apk = updater.download(found)
             // Установка закрывает приложение: посреди чтения или озвучки только предупреждаем.
-            if (inUse() || !app.updater.allowed()) notify(applicationContext, found.name) else app.updater.install(apk)
+            if (inUse() || !updater.allowed()) notify(applicationContext, found.name) else updater.install(apk)
         } catch (e: IOException) {
             return if (runAttemptCount < 3) Result.retry() else Result.success()
         }

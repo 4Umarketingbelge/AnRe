@@ -25,10 +25,10 @@ import kotlin.test.assertTrue
 class WordsTest : UiTest() {
     @Test fun builtInDictionariesWork() = runBlocking<Unit> {
         val list = app.dictionaries.list()
-        assertEquals(listOf("ru", "en-ru"), list.map { it.id })
+        assertEquals(if (BuildConfig.PLAY) listOf("ru") else listOf("ru", "en-ru"), list.map { it.id })
         assertTrue(list.all { it.about.contains("Лицензия") })
         assertTrue(app.dictionaries.find("маяка").first().second.any { dictionaryKey(it.word) == "маяк" })
-        assertTrue(app.dictionaries.find("lighthouses").first().second.any { it.word == "lighthouse" })
+        if (!BuildConfig.PLAY) assertTrue(app.dictionaries.find("lighthouses").first().second.any { it.word == "lighthouse" })
         assertEquals(emptyList(), app.dictionaries.find("маяка", setOf("ru")))
     }
 
@@ -40,7 +40,7 @@ class WordsTest : UiTest() {
         val id = app.dictionaries.list().first { !it.builtIn }.id
         app.dictionaries.delete(id)
         app.dictionaries.delete("ru")
-        assertEquals(2, app.dictionaries.list().size)
+        assertEquals(if (BuildConfig.PLAY) 1 else 2, app.dictionaries.list().size)
         val bad = File(app.cacheDir, "bad.zip").apply { writeText("не архив") }
         assertFailsWith<BookException> { app.dictionaries.import(listOf(bad.toUri())) }
         assertFailsWith<BookException> { app.dictionaries.import(listOf(file("картинка.jpg", "x").toUri())) }

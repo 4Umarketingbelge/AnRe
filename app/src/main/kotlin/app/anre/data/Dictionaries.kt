@@ -30,9 +30,12 @@ class Dictionaries(private val context: Context) {
     private val open = HashMap<String, Dictionary>()
     private val lock = Mutex()
 
+    /** Набор вложенных словарей зависит от сборки: в версии для Google Play нет англо-русского. */
+    private val builtIn by lazy { val there = context.assets.list("dict").orEmpty().toSet(); listOf("ru", "en-ru").filter { "$it.adx" in there } }
+
     private fun get(id: String): Dictionary? = open[id] ?: runCatching {
         val file = File(dir, "$id.adx")
-        if (id !in BUILT_IN) Dictionary.open(file)
+        if (id !in builtIn) Dictionary.open(file)
         else runCatching {
             // Словарь лежит в пакете несжатым и читается прямо оттуда, места на телефоне второй раз не занимает.
             val fd = context.assets.openFd("dict/$id.adx")
@@ -47,20 +50,20 @@ class Dictionaries(private val context: Context) {
     private fun own() = dir.listFiles { f -> f.name.endsWith(".adx") }.orEmpty().sortedBy { it.lastModified() }.map { it.name.removeSuffix(".adx") }
 
     suspend fun list(): List<DictionaryItem> = lock.withLock {
-        withContext(Dispatchers.IO) { (own() + BUILT_IN).mapNotNull { id -> get(id)?.let { DictionaryItem(id, it.info.name, it.info.about, it.info.entries, id in BUILT_IN) } } }
+        withContext(Dispatchers.IO) { (own() + builtIn).mapNotNull { id -> get(id)?.let { DictionaryItem(id, it.info.name, it.info.about, it.info.entries, id in builtIn) } } }
     }
 
     /** Статьи о слове по словарям. Свои словари читателя идут первыми. */
     suspend fun find(word: String, off: Set<String> = emptySet()): List<Pair<String, List<DictionaryEntry>>> = lock.withLock {
         withContext(Dispatchers.IO) {
-            (own() + BUILT_IN).filter { it !in off }.mapNotNull { id ->
+            (own() + builtIn).filter { it !in off }.mapNotNull { id ->
                 val d = get(id) ?: return@mapNotNull null
                 runCatching { d.find(word) }.getOrDefault(emptyList()).ifEmpty { null }?.let { d.info.name to it }
             }
         }
     }
 
-    suspend fun delete(id: String) = lock.withLock { if (id !in BUILT_IN) { open.remove(id)?.close(); File(dir, "$id.adx").delete() } }
+    suspend fun delete(id: String) = lock.withLock { if (id !in builtIn) { open.remove(id)?.close(); File(dir, "$id.adx").delete() } }
 
     /** Добавляет словарь из выбранных файлов или архива. Возвращает название. */
     suspend fun import(uris: List<Uri>): String = withContext(Dispatchers.IO) {
@@ -126,7 +129,6 @@ class Dictionaries(private val context: Context) {
     }
 
     companion object {
-        val BUILT_IN = listOf("ru", "en-ru")
         private const val LIMIT = 1500L * 1024 * 1024
     }
 }

@@ -463,6 +463,11 @@ fun SettingsScreen() {
                     runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
                 }
             }
+            item {
+                ActionRow(stringResource(R.string.privacy_policy), stringResource(R.string.privacy_policy_hint)) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PRIVACY_POLICY.toUri())) }
+                }
+            }
             item { HorizontalDivider(Modifier.padding(top = 16.dp)); ActionRow("AnRe " + BuildConfig.VERSION_NAME, stringResource(R.string.developer, DEVELOPER) + "\n" + stringResource(R.string.about)) { licenses = true } }
         }
     }
@@ -577,6 +582,8 @@ private fun SyncRows(s: AppSettings) {
     }
 }
 
+/** Ссылка ведёт в ветку по умолчанию, как бы она ни называлась. */
+private const val PRIVACY_POLICY = "https://github.com/4Umarketingbelge/AnRe/blob/HEAD/PRIVACY.md"
 private const val DEVELOPER = "Andrei Pilinoha"
 
 // --- Словари ---

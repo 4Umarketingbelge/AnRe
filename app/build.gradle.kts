@@ -38,6 +38,12 @@ android {
             signingConfig = signingConfigs.findByName("anre")
         }
     }
+    // github — APK со страницы проекта, обновляется сам. play — для Google Play: без самообновления и без словаря под GPL.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") { dimension = "store"; isDefault = true; buildConfigField("boolean", "PLAY", "false") }
+        create("play") { dimension = "store"; buildConfigField("boolean", "PLAY", "true") }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -68,7 +74,7 @@ android {
     lint { abortOnError = true }
     // По номеру в имени файла приложение узнаёт на Диске новую версию.
     applicationVariants.all {
-        if (buildType.name == "release") outputs.all {
+        if (buildType.name == "release" && flavorName == "github") outputs.all {
             (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName = "AnRe-$versionName-$versionCode.apk"
         }
     }

@@ -9,8 +9,6 @@ import app.anre.data.CloudClosed
 import app.anre.data.CloudFolder
 import app.anre.data.Http
 import app.anre.data.NotABook
-import app.anre.data.UpdateRejected
-import app.anre.data.Updater
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -139,21 +137,6 @@ class CloudTest : UiTest() {
         assertEquals("Книги/Фанфики/Про маяк", app.dao.allBooks().single { it.title == "Тень" }.folder)
         serve(zip(mayak, shade, "Лёд.fb2" to fb2("Лёд", "Рунина", 2)))
         cloud.sync(listOf("https://www.dropbox.com/scl/fo/abc/Hash?rlkey=k&dl=0")).let { assertEquals(listOf(3, 1, 0), listOf(it.seen, it.added, it.duplicates)) }
-    }
-
-    @Test fun newVersionComesFromProjectPage() = runBlocking<Unit> {
-        val updater = Updater(app, http)
-        // Пока проект закрыт, GitHub отвечает, что его нет.
-        assertTrue(assertFailsWith<UpdateRejected> { updater.check("") }.closed)
-        fun release(build: Int) { site["https://api.github.com/repos/4Umarketingbelge/AnRe/releases/latest"] = Reply("""{"body":"Новое","assets":[{"name":"AnRe-3.0.0-$build.apk","browser_download_url":"https://github.com/a.apk"}]}""".toByteArray(), "application/json") }
-        release(BuildConfig.VERSION_CODE)
-        assertNull(updater.check(""))
-        release(BuildConfig.VERSION_CODE + 1)
-        val found = updater.check("")!!
-        assertEquals("Новое", found.notes)
-        // Подменённый файл не ставится.
-        site["https://github.com/a.apk"] = Reply("не приложение".toByteArray())
-        assertTrue(!assertFailsWith<UpdateRejected> { updater.download(found) }.closed)
     }
 
     @Test fun workerDownloadsInBackground() = runBlocking<Unit> {

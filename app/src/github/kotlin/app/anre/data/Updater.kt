@@ -99,5 +99,10 @@ class Updater(private val context: Context, private val http: Http) {
         }
     }
 
-    companion object { val failure = MutableStateFlow<String?>(null) }
+    companion object {
+        val failure = MutableStateFlow<String?>(null)
+
+        /** Проверка обновлений разрешена, даже когда остальная сеть выключена: её включают отдельно. */
+        fun of(context: Context) = Updater(context.applicationContext, Http(context.applicationContext) { true })
+    }
 }

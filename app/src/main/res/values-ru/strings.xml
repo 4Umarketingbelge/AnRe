@@ -349,6 +349,8 @@
     <string name="preparing_left">Копирую книги и достаю обложки в фоне. Осталось: %1$d</string>
     <string name="previous">Назад</string>
     <string name="privacy">Приватность и статистика</string>
+    <string name="privacy_policy">Политика конфиденциальности</string>
+    <string name="privacy_policy_hint">AnRe ничего о вас не собирает. Откроется в браузере</string>
     <string name="profile_sleep">Перед сном</string>
     <string name="profile_street">Улица</string>
     <string name="profile_trip">Поездка</string>
