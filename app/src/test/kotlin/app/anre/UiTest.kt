@@ -76,6 +76,8 @@ abstract class UiTest {
         repeat(40) {
             if (shown(text)) return
             rule.onAllNodes(isRoot()).onFirst().performTouchInput { swipe(Offset(width * 0.5f, height * 0.7f), Offset(width * 0.5f, height * 0.35f), 300) }
+            // Пока список едет по инерции, касание только останавливает его и до кнопки не доходит.
+            rule.mainClock.advanceTimeBy(2000)
             rule.waitForIdle()
         }
         throw AssertionError("не нашли «$text»")
