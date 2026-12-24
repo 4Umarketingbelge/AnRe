@@ -234,6 +234,7 @@ fun TtsSettings() {
     val s = LocalSettings.current
     var engines by remember { mutableStateOf<List<TextToSpeech.EngineInfo>>(emptyList()) }
     var voices by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var sounding by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(s.ttsEngine) {
         var tts: TextToSpeech? = null
         tts = TextToSpeech(context.applicationContext, { ok ->
@@ -245,16 +246,27 @@ fun TtsSettings() {
                     .map { it.name to it.locale.displayLanguage + " · " + it.name + if (it.isNetworkConnectionRequired) " ☁" else "" }
             }
         }, s.ttsEngine.ifEmpty { null })
-        onDispose { tts.shutdown() }
+        sounding = tts
+        onDispose { sounding = null; tts.shutdown() }
     }
-    var menu by remember { mutableStateOf(false) }
-    if (engines.size > 1) { Section(stringResource(R.string.tts_engine)); Choice(engines, { it.name == s.ttsEngine }, { it.label }) { e -> app.update { it.copy(ttsEngine = e.name, ttsVoice = "") } } }
-    Box {
-        ActionRow(stringResource(R.string.tts_voice), voices.firstOrNull { it.first == s.ttsVoice }?.second ?: stringResource(R.string.by_default)) { menu = true }
+    if (engines.size > 1) { Section(stringResource(R.string.tts_engine)); Choice(engines, { it.name == s.ttsEngine }, { it.label }) { e -> app.update { it.copy(ttsEngine = e.name, ttsVoice = "", ttsMale = "", ttsFemale = "") } } }
+    // Названия голосов ничего не говорят, поэтому выбранный голос сразу произносит пару слов.
+    val sample = stringResource(R.string.voice_sample)
+    fun hear(id: String) { sounding?.let { t -> runCatching { t.voices?.firstOrNull { it.name == id } }.getOrNull()?.let { t.voice = it; t.setSpeechRate(s.ttsRate); t.speak(sample, TextToSpeech.QUEUE_FLUSH, null, "sample") } } }
+    @Composable
+    fun Voice(title: Int, chosen: String, empty: Int, set: (AppSettings, String) -> AppSettings) = Box {
+        var menu by remember { mutableStateOf(false) }
+        ActionRow(stringResource(title), voices.firstOrNull { it.first == chosen }?.second ?: stringResource(empty)) { menu = true }
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.by_default)) }, { menu = false; app.update { it.copy(ttsVoice = "") } })
-            voices.forEach { (id, label) -> DropdownMenuItem({ Text(label) }, { menu = false; app.update { it.copy(ttsVoice = id) } }) }
+            DropdownMenuItem({ Text(stringResource(empty)) }, { menu = false; app.update { set(it, "") } })
+            voices.forEach { (id, label) -> DropdownMenuItem({ Text(label) }, { menu = false; app.update { set(it, id) }; hear(id) }) }
         }
+    }
+    Voice(R.string.tts_voice, s.ttsVoice, R.string.by_default) { a, v -> a.copy(ttsVoice = v) }
+    SwitchRow(stringResource(R.string.tts_roles), s.ttsRoles, stringResource(R.string.tts_roles_hint)) { v -> app.update { it.copy(ttsRoles = v) } }
+    if (s.ttsRoles) {
+        Voice(R.string.tts_male, s.ttsMale, R.string.voice_auto) { a, v -> a.copy(ttsMale = v) }
+        Voice(R.string.tts_female, s.ttsFemale, R.string.voice_auto) { a, v -> a.copy(ttsFemale = v) }
     }
     Hint(stringResource(R.string.tts_hint), Modifier.padding(horizontal = 20.dp))
     SliderRow(stringResource(R.string.speed), s.ttsRate, 0.5f..3f, "%.2f".format(s.ttsRate)) { v -> app.update { it.copy(ttsRate = v) } }

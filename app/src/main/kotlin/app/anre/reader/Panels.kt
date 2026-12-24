@@ -140,6 +140,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import app.anre.core.ReadingStats
 import app.anre.core.SessionInfo
+import app.anre.ui.SaveAudio
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -162,6 +163,8 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
         Panel.SPEECH -> Sheet(onClose) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Button({ model.speak(model.position); onClose() }, Modifier.padding(20.dp)) { Text(stringResource(R.string.read_from_here)) }
+                val tome = model.volume(model.position.chapter)
+                SaveAudio(tome.book, model.local(model.position).chapter)
                 TtsSettings()
             }
         }

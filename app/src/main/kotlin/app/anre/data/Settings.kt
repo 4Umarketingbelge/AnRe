@@ -194,6 +194,12 @@ data class AppSettings(
     // Чтение вслух
     val ttsEngine: String = "",
     val ttsVoice: String = "",
+    /** Реплики героев — другими голосами. Пустой голос подбирается сам. */
+    val ttsRoles: Boolean = false,
+    val ttsMale: String = "",
+    val ttsFemale: String = "",
+    /** Папка для аудиофайлов. Принадлежит этому устройству. */
+    val audioFolder: String = "",
     val ttsRate: Float = 1f,
     val ttsPitch: Float = 1f,
     val ttsPause: Int = 350,

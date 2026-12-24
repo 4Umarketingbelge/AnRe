@@ -142,6 +142,7 @@ fun CloudDialog(onDismiss: () -> Unit) {
 @Composable
 fun ScanBar() {
     WebBar()
+    AudioBar()
     val app = LocalContext.current.app
     val scan by app.library.scan.collectAsState()
     val waiting by app.waiting.collectAsState(0)

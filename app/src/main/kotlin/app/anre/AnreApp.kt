@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import app.anre.work.BackupWorker
+import app.anre.tts.AudioBook
 
 class AnreApp : Application(), Configuration.Provider {
     // WorkManager поднимается при первом обращении, а не на каждом запуске.
@@ -59,6 +60,7 @@ class AnreApp : Application(), Configuration.Provider {
     val dao by lazy { db.dao() }
     val files by lazy { BookFiles(filesDir, cacheDir) }
     val library by lazy { Library(this, dao, files) { settings.data.first().autoFandom } }
+    val audio by lazy { AudioBook(this) }
     val http by lazy { Http(this) { settings.data.first().network } }
     val sources by lazy { Sources(library, http) }
     val cloud by lazy {

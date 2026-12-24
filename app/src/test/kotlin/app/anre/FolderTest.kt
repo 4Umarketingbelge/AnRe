@@ -85,7 +85,7 @@ class FolderProvider : ContentProvider() {
         return when (method) {
             "android:createDocument" -> {
                 val name = extras.getString("_display_name")!!
-                File(root, "$id/$name".removePrefix("root/")).apply { parentFile!!.mkdirs(); createNewFile() }
+                File(root, "$id/$name".removePrefix("root/")).apply { if (extras.getString("mime_type") == DocumentsContract.Document.MIME_TYPE_DIR) mkdirs() else { parentFile!!.mkdirs(); createNewFile() } }
                 Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(tree, "$id/$name")) }
             }
             "android:deleteDocument" -> { File(root, id.removePrefix("root/")).delete(); Bundle() }

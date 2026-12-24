@@ -28,19 +28,11 @@ import app.anre.MainActivity
 import app.anre.R
 import app.anre.app
 import app.anre.core.Anchor
-import app.anre.core.BlockType
 import app.anre.core.Chapter
-import app.anre.core.Cleaner
-import app.anre.core.ReplaceRule
-import app.anre.core.Replacer
-import app.anre.core.sentences
 import app.anre.core.words
 import app.anre.data.AppSettings
 import app.anre.data.Book
-import app.anre.data.BookPrefs
-import app.anre.data.RuleKind
 import app.anre.data.Session
-import app.anre.reader.appliesTo
 import app.anre.reader.savePosition
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -56,10 +48,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import java.util.UUID
 import app.anre.data.BookStatus
 import app.anre.reader.joinedVolumes
+import android.speech.tts.Voice
+import app.anre.core.Phrase
 
 /** Что звучит сейчас. Позиции — по исходному тексту, как и у чтения глазами. */
 data class Speech(
@@ -81,13 +74,13 @@ class TtsService : Service() {
     private lateinit var wakeLock: PowerManager.WakeLock
     private var book: Book? = null
     private var settings = AppSettings()
-    private var replacer = Replacer(emptyList())
-    private var prefs = BookPrefs()
+    private var narrator: Narrator? = null
+    private var voices: List<Voice> = emptyList()
     private var chapter: Chapter? = null
-    private var hidden: Set<Int> = emptySet()
+    private var script: List<List<Phrase>> = emptyList()
     private var chapterIndex = 0
     private var block = 0
-    private var parts: List<IntRange> = emptyList()
+    private var parts: List<Phrase> = emptyList()
     private var part = 0
     private var playing = false
     private var sleepJob: Job? = null
@@ -148,16 +141,12 @@ class TtsService : Service() {
             settings = app.settings.data.first()
             val b = app.dao.book(id) ?: return@launch stopSelf()
             book = b
-            prefs = BookPrefs.decode(b.prefs)
-            replacer = Replacer(
-                app.dao.allRules().filter { it.enabled && it.appliesTo(b) && (it.kind == RuleKind.SPEECH || prefs.replacements) }
-                    .map { ReplaceRule(it.from, it.to, it.caseSensitive, it.inflect) },
-            )
+            narrator = Narrator(b, settings, app.dao.allRules())
             load(i.getIntExtra("chapter", 0))
             block = i.getIntExtra("block", 0)
             split()
             val offset = i.getIntExtra("offset", 0)
-            part = parts.indexOfFirst { offset <= it.last }.coerceAtLeast(0)
+            part = parts.indexOfFirst { offset < it.end }.coerceAtLeast(0)
             playing = true
             if (ready) speak() else engine()
         }
@@ -169,6 +158,7 @@ class TtsService : Service() {
             scope.launch {
                 if (status != TextToSpeech.SUCCESS) { errors.value = getString(R.string.tts_unavailable); return@launch stopSelf() }
                 ready = true
+                voices = tts?.let(Narrator::voices).orEmpty()
                 if (playing) speak()
             }
         }, settings.ttsEngine.ifEmpty { null })
@@ -188,7 +178,7 @@ class TtsService : Service() {
         val c = withContext(Dispatchers.IO) { runCatching { app.files.chapter(app.files.content(b.id), i) }.getOrNull() } ?: return false
         chapter = c
         chapterIndex = i
-        hidden = Cleaner.hidden(c, prefs.clean).keys
+        script = withContext(Dispatchers.Default) { narrator?.script(c) }.orEmpty()
         block = 0
         part = 0
         split()
@@ -205,12 +195,12 @@ class TtsService : Service() {
         app.library.setStatus(b.id, BookStatus.FINISHED)
         if (next.status == BookStatus.NEW || next.status == BookStatus.PLANNED || next.status == BookStatus.PAUSED) app.library.setStatus(next.id, BookStatus.READING)
         book = next
+        narrator = Narrator(next, settings, app.dao.allRules())
         return load(0)
     }
 
     private fun split() {
-        val b = chapter?.blocks?.getOrNull(block)
-        parts = if (b == null || block in hidden || b.type == BlockType.IMAGE || b.type == BlockType.BREAK) emptyList() else sentences(b.text)
+        parts = script.getOrNull(block).orEmpty()
     }
 
     private suspend fun next(step: Int = 1) {
@@ -237,14 +227,12 @@ class TtsService : Service() {
         val r = parts.getOrNull(part)
         if (r == null) { scope.launch { next() }; return }
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return pause()
-        val raw = chapter!!.blocks[block].text.substring(r.first, r.last + 1)
-        engine.language = book?.language?.ifEmpty { null }?.let(Locale::forLanguageTag) ?: Locale.getDefault()
-        settings.ttsVoice.takeIf { it.isNotEmpty() }?.let { v -> runCatching { engine.voices?.firstOrNull { it.name == v } }.getOrNull()?.let { engine.voice = it } }
-        engine.setSpeechRate(settings.ttsRate)
-        engine.setPitch(settings.ttsPitch)
+        val narrator = narrator ?: return
+        val raw = chapter!!.blocks[block].text.substring(r.start, r.end)
+        narrator.tune(engine, voices, r)
         utterance = UUID.randomUUID().toString()
         engine.stop()
-        engine.speak(replacer.apply(raw).text, TextToSpeech.QUEUE_FLUSH, Bundle(), if (part == parts.lastIndex) "text" else utterance)
+        engine.speak(narrator.text(chapter!!, block, r), TextToSpeech.QUEUE_FLUSH, Bundle(), if (part == parts.lastIndex) "text" else utterance)
         // Пауза между абзацами — беззвучная фраза, по окончании которой читаем дальше.
         if (part == parts.lastIndex) engine.playSilentUtterance(settings.ttsPause.toLong().coerceAtLeast(1), TextToSpeech.QUEUE_ADD, utterance)
         spokenWords += words(raw).count()
@@ -256,9 +244,9 @@ class TtsService : Service() {
     private fun publish() {
         val b = book ?: return
         val r = parts.getOrNull(part)
-        current.value = Speech(b.id, chapterIndex, block, r?.first ?: 0, (r?.last ?: -1) + 1, playing, sleepAt)
+        current.value = Speech(b.id, chapterIndex, block, r?.start ?: 0, r?.end ?: 0, playing, sleepAt)
         scope.launch {
-            app.savePosition(b, chapterIndex, block, r?.first ?: 0, chapter)
+            app.savePosition(b, chapterIndex, block, r?.start ?: 0, chapter)
         }
         session.setMetadata(
             MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, chapter?.title?.ifBlank { null } ?: b.title)

@@ -226,7 +226,7 @@ class Backup(private val context: Context, private val library: Library, private
         if (withSettings) settings.updateData { now ->
             // Доступ в сеть, блокировка и разрешения на папки принадлежат устройству, а не копии.
             d.settings.copy(network = now.network, backgroundChecks = now.backgroundChecks, lock = now.lock, folders = now.folders,
-                backupFolder = now.backupFolder, backupAt = now.backupAt, backupFailed = now.backupFailed, backupDraft = now.backupDraft,
+                audioFolder = now.audioFolder, backupFolder = now.backupFolder, backupAt = now.backupAt, backupFailed = now.backupFailed, backupDraft = now.backupDraft,
                 clouds = now.clouds + d.settings.clouds.filter { c -> now.clouds.none { it.link == c.link } })
         }
         return RestoreReport(added, updated, notes.size, skipped)
