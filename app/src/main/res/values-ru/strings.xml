@@ -600,8 +600,6 @@
     <string name="more_recap">Последние прочитанные абзацы</string>
     <string name="more_before">Последние сцены и герои</string>
     <string name="more_author">Объём, повторы и замечания к тексту</string>
-    <string name="donate">Поблагодарить автора</string>
-    <string name="donate_hint">AnRe бесплатна, и такой останется. Если она вам нравится и хочется сказать спасибо, вот ссылка на Boosty.</string>
     <string name="map">Карта</string>
     <string name="map_hint">Главы в масштабе, ваши пометки и места, где появляется герой. Касание переносит туда. Героев видно только в прочитанной части.</string>
     <string name="before_title">В прошлом томе</string>

@@ -358,12 +358,7 @@ fun SettingsScreen() {
                 }
             }
             item { HorizontalDivider(Modifier.padding(top = 16.dp)); ActionRow("AnRe " + BuildConfig.VERSION_NAME, stringResource(R.string.developer, DEVELOPER) + "\n" + stringResource(R.string.about)) { licenses = true } }
-            // Правила Google Play не говорят прямо, можно ли разработчику ставить ссылку на сторонний сбор.
-            if (!BuildConfig.PLAY) item {
-                ActionRow(stringResource(R.string.donate), stringResource(R.string.donate_hint)) {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, DONATE_URL.toUri())) }
-                }
-            }
+            item { DonateRow() }
         }
     }
     if (licenses) Sheet({ licenses = false }) {
@@ -674,7 +669,6 @@ private fun SyncRows(s: AppSettings) {
 /** Ссылка ведёт в ветку по умолчанию, как бы она ни называлась. */
 private const val PRIVACY_POLICY = "https://github.com/4Umarketingbelge/AnRe/blob/HEAD/PRIVACY.md"
 private const val DEVELOPER = "Andrei Pilinoha"
-private const val DONATE_URL = "https://boosty.to/pilangard/donate"
 
 // --- Словари ---
 
