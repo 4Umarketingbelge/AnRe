@@ -190,8 +190,12 @@ class ScreensTest : UiTest() {
         ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { await("Абзац 3.7."); shot("11-night") }
     }
 
-    /** «Ночное небо» выбирается прямо в книге, страница сразу становится синей. */
-    @Test fun nightSkyTheme() {
+    @Test fun nightSkyTheme() = pickTheme("Ночное небо", "sky", 0xFF0B1433, "56-night-sky")
+
+    @Test fun scrollTheme() = pickTheme("Свиток", "scroll", 0xFFF3E1AE, "57-scroll")
+
+    /** Тема выбирается прямо в книге, и страница сразу меняет цвет. */
+    private fun pickTheme(label: String, id: String, paper: Long, name: String) {
         val b = shelf()
         ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
             await("Абзац 3.6.")
@@ -200,14 +204,16 @@ class ScreensTest : UiTest() {
             awaitButton("Оформление")
             rule.onNodeWithContentDescription("Оформление").performClick()
             await("Кегль")
-            rule.onNodeWithText("Ночное небо").performScrollTo().performClick()
-            eventually("тема не сменилась") { runBlocking { app.settings.data.first().theme } == "sky" }
-            shot("56-night-sky-panel")
+            rule.onNodeWithText(label).performScrollTo().performClick()
+            eventually("тема не сменилась") { runBlocking { app.settings.data.first().theme } == id }
+            shot("$name-panel")
             it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
             rule.waitUntil(5_000) { rule.onAllNodesWithText("Кегль").fetchSemanticsNodes().isEmpty() }
-            shot("57-night-sky")
+            shot(name)
             val page = picture()
-            assertEquals(0xFF0B1433.toInt(), page.getPixel(4, page.height / 2), "поле страницы")
+            // На фактурной бумаге отдельные точки чуть другие, поэтому берём самый частый цвет поля.
+            val margin = (0 until page.height).groupingBy { page.getPixel(4, it) }.eachCount().maxBy { it.value }.key
+            assertEquals(paper.toInt(), margin, "поле страницы")
         }
     }
 

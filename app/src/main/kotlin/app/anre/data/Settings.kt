@@ -33,6 +33,7 @@ data class PageTheme(val id: String, val paper: Long, val ink: Long, val accent:
     companion object {
         val BUILT_IN = listOf(
             PageTheme("paper", 0xFFFAF8F1, 0xFF24232A, 0xFF7A5120, texture = true),
+            PageTheme("scroll", 0xFFF3E1AE, 0xFF17130C, 0xFF85380F, texture = true),
             PageTheme("sepia", 0xFFF1E4CB, 0xFF43352A, 0xFF8A4B1F),
             PageTheme("day", 0xFFFFFFFF, 0xFF17171B, 0xFF4B3F7A),
             PageTheme("evening", 0xFF2B2733, 0xFFD9CFC4, 0xFFE3BE78),
