@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -18,6 +19,7 @@ import app.anre.R
 enum class SettingsPart(val title: Int, val hint: Int, val icon: ImageVector) {
     LOOK(R.string.appearance, R.string.part_look, Icons.Default.Palette),
     READING(R.string.reading, R.string.part_reading, Icons.AutoMirrored.Filled.MenuBook),
+    HABITS(R.string.habits, R.string.part_habits, Icons.Default.TaskAlt),
     CONTROLS(R.string.controls, R.string.part_controls, Icons.Default.TouchApp),
     VOICE(R.string.part_voice_title, R.string.part_voice, Icons.Default.Headphones),
     BOOKS(R.string.part_books_title, R.string.part_books, Icons.Default.Folder),
@@ -46,6 +48,7 @@ val OPTIONS: List<Option> = buildList {
         all(this, R.string.turn_animation, R.string.two_pages, R.string.focus_paragraph, R.string.keep_screen, R.string.orientation, R.string.own_brightness, R.string.extra_dim, R.string.status_line)
         add(Option(this, R.string.recap_setting, R.string.recap_setting_hint))
     }
+    add(Option(SettingsPart.HABITS, R.string.habits_on, R.string.habits_on_hint))
     all(SettingsPart.CONTROLS, R.string.volume_keys, R.string.swipe_brightness, R.string.swipe_font, R.string.double_tap)
     with(SettingsPart.VOICE) {
         all(this, R.string.tts_voice, R.string.speed, R.string.pitch, R.string.pause_between)

@@ -107,6 +107,7 @@ import kotlinx.coroutines.withContext
 fun themeName(t: PageTheme): Int? = when (t.id) {
     "paper" -> R.string.theme_paper; "sepia" -> R.string.theme_sepia; "day" -> R.string.theme_day; "evening" -> R.string.theme_evening
     "graphite" -> R.string.theme_graphite; "amoled" -> R.string.theme_amoled; "amber" -> R.string.theme_amber; "forest" -> R.string.theme_forest
+    "sky" -> R.string.theme_sky; "scroll" -> R.string.theme_scroll
     else -> null
 }
 
@@ -123,7 +124,7 @@ fun ThemePicker(selected: String, onEdit: ((PageTheme) -> Unit)? = null, onPick:
                         .border(if (t.id == selected) 3.dp else 1.dp, if (t.id == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
                     Alignment.Center,
                 ) { Text("Аа", color = Color(t.ink), fontFamily = Fonts.PtSerif, fontSize = 20.sp) }
-                Text(themeLabel(t), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(themeLabel(t), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -380,6 +381,7 @@ fun SettingsPartScreen(part: SettingsPart, find: String = "") {
                 when (part) {
                     SettingsPart.LOOK -> LookSettings()
                     SettingsPart.READING -> ReadingSettings()
+                    SettingsPart.HABITS -> HabitSettings()
                     SettingsPart.CONTROLS -> ControlSettings()
                     SettingsPart.VOICE -> {
                         TtsSettings()
@@ -589,7 +591,7 @@ private fun PrivacySettings() {
     ActionRow(stringResource(R.string.clear_stats)) { clearing = true }
     SliderRow(stringResource(R.string.goal_minutes), s.goalMinutes.toFloat(), 5f..240f, s.goalMinutes.toString()) { v -> set { it.copy(goalMinutes = Math.round(v / 5) * 5) } }
     SliderRow(stringResource(R.string.goal_books), s.goalBooks.toFloat(), 1f..200f, s.goalBooks.toString()) { v -> set { it.copy(goalBooks = v.toInt()) } }
-    if (clearing) ConfirmDialog(stringResource(R.string.clear_stats), stringResource(R.string.clear_stats_hint), stringResource(R.string.delete), { clearing = false }) { app.scope.launch { app.dao.clearSessions() } }
+    if (clearing) ConfirmDialog(stringResource(R.string.clear_stats), stringResource(R.string.clear_stats_hint), stringResource(R.string.delete), { clearing = false }) { app.scope.launch { app.dao.clearSessions(); app.settings.updateData { it.copy(people = emptySet()) } } }
 }
 
 /** Выбор папки для автокопии. Первая копия делается сразу, чтобы было видно, что всё работает. */

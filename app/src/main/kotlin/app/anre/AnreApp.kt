@@ -19,6 +19,7 @@ import app.anre.data.Book
 import app.anre.data.BookFiles
 import app.anre.data.Catalog
 import app.anre.data.Cloud
+import app.anre.data.Habits
 import app.anre.data.Http
 import app.anre.data.Library
 import app.anre.data.MoonImport
@@ -71,6 +72,7 @@ open class AnreApp : Application(), Configuration.Provider {
     val dictionaries by lazy { Dictionaries(this) }
     val audio by lazy { AudioBook(this) }
     val lan by lazy { LanShare(this, library, scope) }
+    val habits by lazy { Habits(this, scope) }
     val audiobooks by lazy { Audiobooks(this, library) }
     val http by lazy { Http(this, ::connect) { settings.data.first().network } }
     /** Проверки подставляют сюда готовые ответы вместо сети. */
@@ -124,6 +126,9 @@ open class AnreApp : Application(), Configuration.Provider {
                 .collect { (folder, days) -> BackupWorker.schedule(this@AnreApp, folder, days) }
         }
     }
+
+    /** Пока приложение живо, шаги считаются без пробуждений. */
+    fun wakeHabits() { scope.launch { habits.watch(); habits.tick() } }
 
     /** В проверках полка должна быть пустой, пока её не наполнит сама проверка. */
     protected open val withGifts = true

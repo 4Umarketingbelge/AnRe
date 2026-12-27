@@ -18,7 +18,7 @@ android {
         targetSdk = 36
         // GitHub передаёт номер своей сборки, поэтому каждая следующая новее предыдущей.
         versionCode = (project.findProperty("buildNumber") as String?)?.toInt() ?: 30100
-        versionName = "3.0.0-alpha10"
+        versionName = "3.0.0-alpha13"
     }
     // Ключ подписи в репозитории не хранится: путь и пароль приходят из окружения.
     val keystore = System.getenv("ANRE_KEYSTORE")?.takeIf { file(it).exists() }
@@ -61,6 +61,8 @@ android {
             it.maxHeapSize = (project.findProperty("testHeap") as String?) ?: "1536m"
             // Полный стек нужен в журнале GitHub: отчёт оттуда скачать удаётся не всегда.
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+            // Maven Central временами отказывает GitHub (429), и тогда падают целые классы. Это его официальное зеркало у Google.
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // Снимки экранов: ./gradlew :app:testDebugUnitTest -Pscreenshots
             it.systemProperty("anre.screenshots", if (project.hasProperty("screenshots")) layout.buildDirectory.dir("screenshots").get().asFile.path else "")
         }

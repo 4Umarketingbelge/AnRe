@@ -83,6 +83,7 @@ import app.anre.ui.DiffScreen
 import app.anre.ui.DuplicatesScreen
 import app.anre.ui.FandomsScreen
 import app.anre.ui.FeedScreen
+import app.anre.ui.HabitsScreen
 import app.anre.ui.HomeScreen
 import app.anre.ui.LibraryFilter
 import app.anre.ui.LibraryScreen
@@ -140,6 +141,7 @@ sealed interface Route {
     @Serializable data object Checks : Route
     @Serializable data object Year : Route
     @Serializable data object Fandoms : Route
+    @Serializable data object Habits : Route
     /** [find] — настройка, к которой надо прокрутить. */
     @Serializable data class Settings(val part: SettingsPart, val find: String = "") : Route
 }
@@ -232,6 +234,7 @@ class MainActivity : ComponentActivity() {
         visible = true
         // Место с другого устройства нужно до того, как читатель откроет книгу.
         app.scope.launch { app.sync.run() }
+        app.wakeHabits()
         if (stoppedAt > 0 && android.os.SystemClock.elapsedRealtime() - stoppedAt > 60_000) unlocked = false
     }
 
@@ -253,6 +256,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val BOOK = "app.anre.BOOK"
         const val UPDATE = "app.anre.UPDATE"
+        const val HABITS = "app.anre.HABITS"
         /** Видно ли приложение прямо сейчас. */
         @Volatile var visible = false; private set
         private const val CONTINUE = "app.anre.CONTINUE"
@@ -343,6 +347,7 @@ fun Main(settings: AppSettings, incoming: Intent?, onHandled: () -> Unit) {
                     Route.Checks -> ChecksScreen()
                     Route.Year -> YearScreen()
                     Route.Fandoms -> FandomsScreen()
+                    Route.Habits -> HabitsScreen()
                     is Route.Settings -> SettingsPartScreen(top.part, top.find)
                     is Route.Read, is Route.Pair -> {}
                 }
@@ -384,6 +389,7 @@ private suspend fun openIntent(context: Context, i: Intent, nav: Nav, snackbar: 
     MainActivity.bookId(i)?.let { id -> if (app.dao.book(id) != null) nav.read(id); return }
     MainActivity.listenId(i)?.let { id -> if (app.dao.audioItem(id) != null && nav.top != Route.Listen(id)) nav.open(Route.Listen(id)); return }
     if (i.action == MainActivity.UPDATE) { nav.settings(SettingsPart.UPDATES); return }
+    if (i.action == MainActivity.HABITS) { nav.tab(0); nav.open(Route.Habits); return }
     if (MainActivity.isContinue(i)) { app.dao.lastOpened()?.let { nav.read(it.id) }; return }
     val results: List<ImportResult> = when (i.action) {
         Intent.ACTION_VIEW -> i.data?.let { app.library.import(it) }

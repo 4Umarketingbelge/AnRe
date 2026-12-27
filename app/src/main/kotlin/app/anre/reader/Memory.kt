@@ -16,6 +16,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -30,6 +31,7 @@ import app.anre.core.BlockType
 import app.anre.core.CastBuilder
 import app.anre.core.CastEntry
 import app.anre.core.Query
+import app.anre.core.Stemmer
 import app.anre.data.ContentHit
 import app.anre.data.Library
 import app.anre.data.Note
@@ -75,10 +77,20 @@ private suspend fun mentions(model: ReaderModel, name: String): List<ContentHit>
     first + last
 }
 
+/** Герой, о котором спросил читатель: выделить могли и форму имени, и обычное слово. */
+private suspend fun known(model: ReaderModel, text: String): String? = cast(model).firstOrNull { Query(it.name, true).find(text).isNotEmpty() }?.name
+
 /** «Кто есть кто»: герои и места без спойлеров — только то, что уже прочитано. */
 @Composable
 fun CastPanel(model: ReaderModel, start: String?, onClose: () -> Unit) {
     var name by remember { mutableStateOf(start) }
+    val app = LocalContext.current.app
+    LaunchedEffect(name) {
+        val n = name ?: return@LaunchedEffect
+        if (!app.statsEnabled()) return@LaunchedEffect
+        val hero = if (start == null) n else quietly(null) { known(model, n) } ?: return@LaunchedEffect
+        app.update { it.copy(people = it.people + Stemmer.stem(hero)) }
+    }
     Column(Modifier.fillMaxHeight(0.85f)) {
         val n = name
         if (n == null) {
