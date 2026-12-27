@@ -282,6 +282,8 @@ class FicTest : UiTest() {
             rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Том 24")
             await("Найдено: 178")
             rule.onNodeWithText("Итоги").performClick(); await("Руны: 1 из 24"); shot("50-runes")
+            seek("Одал"); shot("50-runes-more")
+            rule.onNodeWithText("Манназ").performClick(); await("0 из 25"); shot("50-rune")
         }
     }
 }
