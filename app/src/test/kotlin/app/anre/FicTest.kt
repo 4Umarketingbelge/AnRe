@@ -7,7 +7,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
@@ -15,6 +14,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -250,9 +251,11 @@ class FicTest : UiTest() {
             await("Опции")
             rule.onNodeWithText("Опции").performClick(); await("Оформление")
             for ((i, t) in listOf("Чтение" to "Напоминать сюжет после перерыва", "Книги и папки" to "Перенос из Moon+ Reader", "Обновление AnRe" to "Пробные версии").withIndex()) {
-                rule.onNodeWithText(t.first).performScrollTo().performClick()
+                // performScrollTo не останавливается, когда строка наполовину скрыта краем ленивого списка.
+                rule.onNode(hasScrollToIndexAction()).performScrollToIndex(i * 4)
+                rule.onNodeWithText(t.first).performClick()
                 seek(t.second); shot("48-options-$i")
-                rule.onNodeWithContentDescription("Назад").performClick(); await("Найти настройку")
+                rule.onNodeWithContentDescription("Назад").performClick(); await("Копия и обмен")
             }
         }
     }
