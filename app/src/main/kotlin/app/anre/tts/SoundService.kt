@@ -62,6 +62,8 @@ class SoundService : Service() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.sounds), NotificationManager.IMPORTANCE_LOW))
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "anre:sound")
+        // Каждый новый звук продлевает одну и ту же блокировку. Со счётчиком она пережила бы «Стоп» и до утра не давала телефону уснуть.
+        wake.setReferenceCounted(false)
         ContextCompat.registerReceiver(this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 

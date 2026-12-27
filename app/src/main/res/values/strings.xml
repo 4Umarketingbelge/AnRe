@@ -221,6 +221,7 @@
     <string name="keep_old">Keep mine</string>
     <string name="keep_reading">Stay in the book</string>
     <string name="keep_screen">Keep the screen on</string>
+    <string name="keep_screen_hint">After 10 minutes without a touch it turns off by itself</string>
     <string name="keep_stats">Keep statistics</string>
     <string name="keep_stats_hint">Stored only on this device</string>
     <string name="keep_this">Keep this</string>

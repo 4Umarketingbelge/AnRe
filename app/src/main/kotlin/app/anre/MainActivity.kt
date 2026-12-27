@@ -101,6 +101,7 @@ import app.anre.ui.StatsScreen
 import app.anre.ui.YearScreen
 import app.anre.ui.importMessage
 import app.anre.ui.isDark
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -232,16 +233,21 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
+        touches.value++
         // Место с другого устройства нужно до того, как читатель откроет книгу.
         app.scope.launch { app.sync.run() }
         app.wakeHabits()
         if (stoppedAt > 0 && android.os.SystemClock.elapsedRealtime() - stoppedAt > 60_000) unlocked = false
     }
 
+    override fun onUserInteraction() { super.onUserInteraction(); touches.value++ }
+
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); incoming = intent }
 
     @SuppressLint("RestrictedApi") // Метод открыт в android.app.Activity; ограничение относится к внутренностям androidx.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Листание кнопками до системы не доходит, а экран о нём знать должен.
+        touches.value++
         val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_PAGE_UP
         val down = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_PAGE_DOWN
         val handler = onVolume
@@ -259,6 +265,8 @@ class MainActivity : ComponentActivity() {
         const val HABITS = "app.anre.HABITS"
         /** Видно ли приложение прямо сейчас. */
         @Volatile var visible = false; private set
+        /** Меняется при каждом касании экрана и нажатии кнопки. */
+        val touches = MutableStateFlow(0)
         private const val CONTINUE = "app.anre.CONTINUE"
         fun bookIntent(c: Context, id: String): Intent = Intent(c, MainActivity::class.java).setAction(BOOK).putExtra("id", id)
         fun continueIntent(c: Context): Intent = Intent(c, MainActivity::class.java).setAction(CONTINUE)

@@ -1,6 +1,7 @@
 package app.anre
 
 import android.os.Looper
+import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
@@ -18,6 +19,7 @@ import app.anre.data.ReadMode
 import app.anre.data.TurnStyle
 import app.anre.reader.Pace
 import app.anre.reader.ReaderModel
+import app.anre.reader.SCREEN_REST_MS
 import app.anre.reader.savePosition
 import app.anre.reader.wanted
 import kotlinx.coroutines.flow.first
@@ -64,6 +66,19 @@ class ComfortTest : UiTest() {
             var n = 0
             while (current(b).chapter == 0) { assertTrue(n++ < 25); tap(0.9f, 0.85f); if (rule.onAllNodes(androidx.compose.ui.test.hasText("Хорошее место", substring = true)).fetchSemanticsNodes().isNotEmpty()) return@open; pass(700) }
             await("Хорошее место")
+        }
+    }
+
+    /** Уснули с открытой книгой: экран гаснет, а касание возвращает всё как было. */
+    @Test fun screenRestsWhenNobodyReads() {
+        val b = talk()
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { a ->
+            fun lit(): Boolean { var on = false; a.onActivity { on = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0 }; return on }
+            await("Ты видел свет?")
+            assertTrue(lit())
+            pass(SCREEN_REST_MS / 3); assertTrue(lit(), "три минуты над страницей — это ещё чтение")
+            pass(SCREEN_REST_MS); assertTrue(!lit(), "книгу забыли")
+            a.onActivity { it.onUserInteraction() }; pass(100); assertTrue(lit(), "читатель вернулся")
         }
     }
 
