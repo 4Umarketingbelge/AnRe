@@ -238,6 +238,8 @@ class SyncTest : UiTest() {
             tablet.read(8, b.title); tablet.connect()
             assertTrue(app.sync.run())
             eventually("переход к месту с планшета") { current(b).chapter == 8 }
+            // Место записано раньше, чем свёрстана глава: листать можно, только когда она на экране.
+            await("Абзац 9.1.")
             tablet.read(10, b.title); tablet.go()
             it.onActivity { a -> a.onVolume?.invoke(false) }
             eventually("страница перевёрнута") { current(b).let { x -> x.block > 0 || x.offset > 0 } }
