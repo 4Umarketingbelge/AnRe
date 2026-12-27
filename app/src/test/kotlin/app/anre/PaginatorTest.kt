@@ -4,6 +4,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import app.anre.core.Anchor
 import app.anre.core.Block
 import app.anre.core.BlockType
 import app.anre.core.Replacer
@@ -13,11 +14,20 @@ import app.anre.reader.DisplayBlock
 import app.anre.reader.DisplayChapter
 import app.anre.reader.Fonts
 import app.anre.reader.Page
+import app.anre.reader.PagedView
 import app.anre.reader.Paginator
+import app.anre.reader.ReaderModel
 import app.anre.reader.Typesetter
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -105,5 +115,24 @@ class PaginatorTest {
 
     @Test fun brokenFontIsRejected() {
         assertEquals(false, Fonts.isFont(file("bad.ttf", "это не шрифт")))
+    }
+
+    /** Соседняя глава ещё верстается, а читатель уже ушёл далеко: её подготовка не должна убрать страницу у него из-под глаз. */
+    @Test fun farJumpKeepsItsPage() = runBlocking<Unit> {
+        val b = importBook(fb2(chapters = 12))
+        val model = ReaderModel.open(testApp, b.id)!!
+        // Фоновая подготовка идёт по шагам, когда скажет проверка.
+        val steps = LinkedBlockingQueue<Runnable>()
+        val background = CoroutineScope(object : CoroutineDispatcher() { override fun dispatch(context: CoroutineContext, block: Runnable) { steps += block } })
+        val view = PagedView(model, background)
+        val set = Typesetter(measurer, density, testApp.files.fonts, Typography(), PageTheme.BUILT_IN[0], "ru", 660, 1300) { null }
+        view.layout(set, 1300)
+        steps.take().run()
+        model.go(Anchor(8))
+        view.layout(set, 1300)
+        while (true) (steps.poll(2, TimeUnit.SECONDS) ?: break).run()
+        assertEquals(8, view.chapter)
+        assertEquals(setOf(7, 8, 9), view.pages.keys.toSet())
+        testApp.finish()
     }
 }
