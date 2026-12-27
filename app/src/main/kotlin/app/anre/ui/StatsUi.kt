@@ -77,6 +77,8 @@ fun StatsScreen() {
     val sessions by app.dao.sessions().collectAsState(emptyList())
     val list by app.books.collectAsState(emptyList())
     val notes by app.dao.noteCount().collectAsState(0)
+    val words by app.dao.wordCount().collectAsState(0)
+    val heard by app.dao.heardCount().collectAsState(0)
     val books = remember(list) { list.associateBy { it.id } }
     val stats = remember(sessions) { sessions.stats() }
     var period by rememberSaveable { mutableIntStateOf(1) }
@@ -113,7 +115,7 @@ fun StatsScreen() {
                 }
             }
             item { Section(stringResource(R.string.calendar)); ActivityCalendar(stats.byDay, today, s.goalMinutes) }
-            item { RuneCollection(list, sessions, notes) }
+            item { RuneCollection(list, sessions, RuneCounts(notes, words, heard, s.people.size)) }
             item {
                 @Composable fun Top(label: Int, field: (Book) -> String) {
                     val top = remember(inPeriod, books) { favorites(inPeriod, books, field) }

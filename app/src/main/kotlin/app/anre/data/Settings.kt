@@ -177,6 +177,8 @@ data class AppSettings(
     val stats: Boolean = true,
     val goalMinutes: Int = 30,
     val goalBooks: Int = 24,
+    /** Основы имён, открытых в «Кто есть кто»: по ним считается руна Манназ. */
+    val people: Set<String> = emptySet(),
     // Сеть: по умолчанию приложение никуда не обращается
     val network: Boolean = false,
     val backgroundChecks: Boolean = false,

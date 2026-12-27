@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
 /** Метка на карте: глава и доля внутри неё. */
 class Spot(val chapter: Int, val at: Float, val color: Color? = null)
 
-private suspend fun <T> quietly(empty: T, block: suspend () -> T): T =
+internal suspend fun <T> quietly(empty: T, block: suspend () -> T): T =
     try { withContext(Dispatchers.IO) { block() } } catch (e: CancellationException) { throw e } catch (e: java.io.IOException) { empty }
 
 /** Где встречается имя. Непрочитанную часть не трогаем: карта не должна выдавать, кто доживёт до конца. */
