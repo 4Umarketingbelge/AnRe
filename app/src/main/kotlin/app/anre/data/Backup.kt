@@ -237,9 +237,11 @@ class Backup(private val context: Context, private val library: Library, private
         val feeds = dao.allFeeds().map { it.url }.toSet()
         d.feeds.filter { it.url !in feeds }.forEach { dao.save(it) }
         File(staging, "fonts").listFiles()?.forEach { f -> File(files.fonts, f.name).takeIf { !it.exists() }?.let { f.renameTo(it) } }
+        // Открытые герои — история чтения, а не настройка: возвращаются всегда.
+        if (d.settings.people.isNotEmpty()) settings.updateData { it.copy(people = it.people + d.settings.people) }
         if (withSettings) settings.updateData { now ->
             // Доступ в сеть, блокировка и разрешения на папки принадлежат устройству, а не копии.
-            d.settings.copy(network = now.network, backgroundChecks = now.backgroundChecks, lock = now.lock, folders = now.folders, giftsAdded = now.giftsAdded,
+            d.settings.copy(network = now.network, backgroundChecks = now.backgroundChecks, lock = now.lock, people = now.people, folders = now.folders, giftsAdded = now.giftsAdded,
                 audioFolder = now.audioFolder, backupFolder = now.backupFolder, backupAsked = now.backupAsked, backupAt = now.backupAt, backupFailed = now.backupFailed, backupDraft = now.backupDraft,
                 syncFile = now.syncFile, syncAt = now.syncAt, syncProblem = now.syncProblem,
                 clouds = now.clouds + d.settings.clouds.filter { c -> now.clouds.none { it.link == c.link } })

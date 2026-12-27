@@ -33,9 +33,11 @@ data class PageTheme(val id: String, val paper: Long, val ink: Long, val accent:
     companion object {
         val BUILT_IN = listOf(
             PageTheme("paper", 0xFFFAF8F1, 0xFF24232A, 0xFF7A5120, texture = true),
+            PageTheme("scroll", 0xFFF3E1AE, 0xFF17130C, 0xFF85380F, texture = true),
             PageTheme("sepia", 0xFFF1E4CB, 0xFF43352A, 0xFF8A4B1F),
             PageTheme("day", 0xFFFFFFFF, 0xFF17171B, 0xFF4B3F7A),
             PageTheme("evening", 0xFF2B2733, 0xFFD9CFC4, 0xFFE3BE78),
+            PageTheme("sky", 0xFF0B1433, 0xFFEDB25E, 0xFFFFDF9E),
             PageTheme("graphite", 0xFF1A1A22, 0xFFC9C7CF, 0xFFE3BE78),
             PageTheme("amoled", 0xFF000000, 0xFFB4B2BA, 0xFFA796D0),
             PageTheme("amber", 0xFF171008, 0xFFE0A24A, 0xFFF3C77E),
@@ -175,6 +177,8 @@ data class AppSettings(
     val stats: Boolean = true,
     val goalMinutes: Int = 30,
     val goalBooks: Int = 24,
+    /** Основы имён, открытых в «Кто есть кто»: по ним считается руна Манназ. */
+    val people: Set<String> = emptySet(),
     // Сеть: по умолчанию приложение никуда не обращается
     val network: Boolean = false,
     val backgroundChecks: Boolean = false,

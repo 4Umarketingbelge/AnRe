@@ -35,9 +35,11 @@ import app.anre.ui.LibraryFilter
 import app.anre.ui.Mood
 import app.anre.ui.MoonDialog
 import app.anre.ui.RuneAward
+import app.anre.ui.RuneCounts
 import app.anre.ui.byFandom
 import app.anre.ui.pickBook
 import app.anre.ui.runeProgress
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -117,11 +119,43 @@ class FicTest : UiTest() {
         val day = TimeUnit.DAYS.toMillis(1)
         val sessions = (0 until 8L).map { Session("s$it", "a", 1_700_006_400_000 / day * day + it * day + TimeUnit.HOURS.toMillis(2), 700_000, 100) }
         val books = listOf(bk(id = "a", title = "A", status = BookStatus.FINISHED, words = 200_000, fandom = "Блич, Наруто", rating = 5))
-        val got = runeProgress(books, sessions, 4, ZoneOffset.UTC)
+        val got = runeProgress(books, sessions, RuneCounts(notes = 4), ZoneOffset.UTC)
         assertEquals(RuneAward.entries.toSet(), got.keys)
         assertEquals(listOf(1, 1, 2, 8, 8, 4, 0), listOf(RuneAward.FEHU, RuneAward.THURISAZ, RuneAward.ANSUZ, RuneAward.RAIDHO, RuneAward.KENAZ, RuneAward.GEBO, RuneAward.SOWILO).map { got.getValue(it) })
-        assertTrue(runeProgress(emptyList(), emptyList(), 0).values.all { it == 0 })
+        assertTrue(runeProgress(emptyList(), emptyList(), RuneCounts()).values.all { it == 0 })
         assertTrue(RuneAward.entries.all { it.lines.size % 4 == 0 && it.lines.all { x -> x in 0..14 } })
+    }
+
+    @Test fun newRunesAreCountedFromHistory() {
+        val hour = TimeUnit.HOURS.toMillis(1)
+        val year = TimeUnit.DAYS.toMillis(365)
+        // Три дочитанные книги одного цикла: две в одном году, третья через два года и уже второй раз.
+        val books = (0..2).map {
+            bk(id = "b$it", title = "Том $it", status = BookStatus.FINISHED)
+                .copy(series = if (it == 1) " цикл" else "Цикл", genre = if (it == 0) "Фэнтези, Роман" else "фэнтези", favorite = it > 0, finishedAt = if (it == 2) 2 * year + hour else hour, timesRead = 1 + it / 2)
+        } + bk(id = "new", title = "Не начата").copy(series = "Цикл", genre = "Ужасы")
+        val away = TimeUnit.DAYS.toMillis(31)
+        val sessions = listOf(
+            Session("1", "b0", 0, 2 * hour, 400_000), Session("2", "b1", 3 * hour, 2 * hour, 700_000),
+            Session("3", "b0", away, hour, 0), Session("4", "b1", TimeUnit.DAYS.toMillis(29), hour, 0),
+        )
+        val got = runeProgress(books, sessions, RuneCounts(words = 7, heard = 2, people = 9), ZoneOffset.UTC)
+        val want = mapOf(
+            RuneAward.NAUTHIZ to 1, RuneAward.JERA to 2, RuneAward.EIHWAZ to 1_100_000, RuneAward.PERTHRO to 2, RuneAward.ALGIZ to 2, RuneAward.TIWAZ to 3,
+            RuneAward.BERKANO to 1, RuneAward.EHWAZ to 3, RuneAward.MANNAZ to 9, RuneAward.LAGUZ to 2, RuneAward.INGWAZ to 7, RuneAward.DAGAZ to 4,
+        )
+        assertEquals(want, got.filterKeys { it in want })
+        assertEquals(24, RuneAward.entries.size)
+    }
+
+    @Test fun openedPeopleReturnFromBackup() = runBlocking {
+        settings { it.copy(people = setOf("март")) }
+        val out = java.io.ByteArrayOutputStream().also { app.backup.export(it, false) }.toByteArray()
+        settings { it.copy(people = setOf("виктор")) }
+        app.backup.restore(out.inputStream(), false)
+        assertEquals(setOf("март", "виктор"), app.settings.data.first().people)
+        app.backup.restore(out.inputStream(), true)
+        assertEquals(setOf("март", "виктор"), app.settings.data.first().people)
     }
 
     @Test fun recapOnlyAfterBreak() {
@@ -156,6 +190,7 @@ class FicTest : UiTest() {
             rule.onNodeWithText("Марта").performClick()
             rule.waitUntil(10_000) { !shown("Впервые") && shown("Глава 1") }; shot("42-mentions")
             assertTrue(!shown("Глава 3"))
+            eventually("герой засчитан") { runBlocking { app.settings.data.first().people.size } == 1 }
         }
     }
 
@@ -246,7 +281,9 @@ class FicTest : UiTest() {
             rule.onNodeWithText("Книги").performClick(); await("Найдено: 2500"); shot("49-huge")
             rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Том 24")
             await("Найдено: 178")
-            rule.onNodeWithText("Итоги").performClick(); await("Руны: 1 из 12"); shot("50-runes")
+            rule.onNodeWithText("Итоги").performClick(); await("Руны: 1 из 24"); shot("50-runes")
+            seek("Одал"); reveal("Одал"); shot("50-runes-more")
+            rule.onNodeWithText("Манназ").performClick(); await("0 из 25"); shot("50-rune")
         }
     }
 }

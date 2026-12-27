@@ -202,6 +202,8 @@ interface LibraryDao {
     @Query("SELECT * FROM books WHERE mark = :mark AND mark != ''") suspend fun byMark(mark: String): List<Book>
     @Query("SELECT * FROM books WHERE ready = 0 AND problem = '' ORDER BY (openedAt IS NOT NULL) DESC, addedAt LIMIT 1 OFFSET :skip") suspend fun nextToPrepare(skip: Int): Book?
     @Query("SELECT COUNT(*) FROM notes") fun noteCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM notes WHERE kind = 'WORD'") fun wordCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM audio WHERE finished = 1") fun heardCount(): Flow<Int>
     @Query("SELECT COUNT(*) FROM books WHERE ready = 0 AND problem = ''") fun waiting(): Flow<Int>
     @Query("SELECT COUNT(*) FROM books WHERE problem != ''") fun broken(): Flow<Int>
     @Query("UPDATE books SET problem = '' WHERE id IN (:ids)") suspend fun clearProblems(ids: List<String>)
