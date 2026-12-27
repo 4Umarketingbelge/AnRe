@@ -161,7 +161,8 @@ class PagedView(private val model: ReaderModel, private val scope: CoroutineScop
             val c = chapter
             ensure(c + 1)
             ensure(c - 1)
-            pages.keys.filter { it !in c - 1..c + 1 }.forEach { pages.remove(it) }
+            // Пока соседи верстались, читатель мог уйти в другую главу: убираем лишнее вокруг неё, а не вокруг прежней.
+            pages.keys.filter { it !in chapter - 1..chapter + 1 }.forEach { pages.remove(it) }
         }
     }
 

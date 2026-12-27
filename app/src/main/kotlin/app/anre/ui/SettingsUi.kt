@@ -443,7 +443,7 @@ private fun ReadingSettings() {
     SwitchRow(stringResource(R.string.two_pages), s.twoPages) { v -> set { it.copy(twoPages = v) } }
     SwitchRow(stringResource(R.string.focus_paragraph), s.focusParagraph) { v -> set { it.copy(focusParagraph = v) } }
     SwitchRow(stringResource(R.string.recap_setting), s.recap, stringResource(R.string.recap_setting_hint)) { v -> set { it.copy(recap = v) } }
-    SwitchRow(stringResource(R.string.keep_screen), s.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }
+    SwitchRow(stringResource(R.string.keep_screen), s.keepScreenOn, stringResource(R.string.keep_screen_hint)) { v -> set { it.copy(keepScreenOn = v) } }
     Caption(stringResource(R.string.orientation))
     Choice(ScreenOrientation.entries, { it == s.orientation }, { stringResource(when (it) { ScreenOrientation.AUTO -> R.string.mode_system; ScreenOrientation.PORTRAIT -> R.string.portrait; ScreenOrientation.LANDSCAPE -> R.string.landscape; ScreenOrientation.REVERSE -> R.string.reverse }) }) { v -> set { it.copy(orientation = v) } }
     SwitchRow(stringResource(R.string.own_brightness), s.brightness >= 0) { v -> set { it.copy(brightness = if (v) 0.5f else -1f) } }

@@ -220,6 +220,7 @@
     <string name="keep_old">Не менять</string>
     <string name="keep_reading">Остаться в книге</string>
     <string name="keep_screen">Не гасить экран</string>
+    <string name="keep_screen_hint">Если 10 минут не касаться экрана, он погаснет сам</string>
     <string name="keep_stats">Вести статистику</string>
     <string name="keep_stats_hint">Хранится только на устройстве</string>
     <string name="keep_this">Оставить эту</string>

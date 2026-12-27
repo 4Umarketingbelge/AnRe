@@ -250,7 +250,10 @@ class SiteTest : UiTest() {
         runBlocking { app.sources.addFeed(work); contents(3); app.sources.checkAll() }
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             await("Подписки"); rule.onNodeWithText("Подписки").performClick()
-            await("где вы остановились"); rule.onNode(androidx.compose.ui.test.hasStateDescription("2 новые главы")).assertExists(); shot("98-author-today")
+            await("где вы остановились")
+            // Число новых глав приходит из базы своим чередом, иногда позже самой страницы.
+            rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasStateDescription("2 новые главы")).fetchSemanticsNodes().size == 1 }
+            shot("98-author-today")
             val chapter = "https://author.today/reader/668074/2"
             s.web { w ->
                 assertEquals("https://author.today/", shadowOf(w).lastLoadedUrl)

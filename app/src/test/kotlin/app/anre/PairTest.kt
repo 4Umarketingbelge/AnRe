@@ -25,6 +25,7 @@ import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowPowerManager
 
 /** Два языка рядом, звуки для чтения и цитата в виджете. */
 @Config(qualifiers = "ru-w393dp-h873dp-xxhdpi")
@@ -134,7 +135,10 @@ class PairTest : UiTest() {
             rule.onNodeWithText("Лес").performScrollTo().performClick(); deliver()
             assertEquals(Ambience.FOREST, SoundService.state.value!!.sound); assertNotNull(SoundService.state.value!!.sleepAt)
         }
+        val wake = ShadowPowerManager.getLatestWakeLock()
+        assertTrue(wake.isHeld)
         service.destroy(); assertNull(SoundService.state.value)
+        assertTrue(!wake.isHeld, "после смены звука и остановки телефон снова может уснуть")
     }
 
     @Test fun quoteInTheWidget() = runBlocking<Unit> {

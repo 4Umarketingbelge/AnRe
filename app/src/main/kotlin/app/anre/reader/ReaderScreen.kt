@@ -118,6 +118,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -174,14 +175,23 @@ fun ReaderScreen(bookId: String, start: Anchor?, onClose: () -> Unit, onOpenBook
     }
 }
 
-/** Яркость, поворот, полный экран и запрет гашения — на время чтения. */
+/** Сколько экран горит без касаний. Страницу читают быстрее, а вот уснуть с открытой книгой легко. */
+const val SCREEN_REST_MS = 10 * 60_000L
+
+/** Яркость, поворот, полный экран и запрет гашения — на время чтения. [busy] — страница движется сама, касаний ждать не нужно. */
 @Composable
-fun ReadingWindow(s: AppSettings, paper: Color, bars: Boolean) {
+fun ReadingWindow(s: AppSettings, paper: Color, bars: Boolean, busy: Boolean = false) {
     val activity = LocalActivity.current ?: return
     val view = LocalView.current
-    DisposableEffect(s.keepScreenOn, s.brightness, s.orientation) {
+    var awake by remember { mutableStateOf(true) }
+    LaunchedEffect(busy) { MainActivity.touches.collectLatest { awake = true; if (!busy) { delay(SCREEN_REST_MS); awake = false } } }
+    val keep = s.keepScreenOn && awake
+    DisposableEffect(keep) {
+        if (keep) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    DisposableEffect(s.brightness, s.orientation) {
         val w = activity.window
-        if (s.keepScreenOn) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         w.attributes = w.attributes.apply { screenBrightness = if (s.brightness < 0) -1f else s.brightness.coerceIn(0.01f, 1f) }
         activity.requestedOrientation = when (s.orientation) {
             ScreenOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -190,7 +200,6 @@ fun ReadingWindow(s: AppSettings, paper: Color, bars: Boolean) {
             ScreenOrientation.REVERSE -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
         }
         onDispose {
-            w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             w.attributes = w.attributes.apply { screenBrightness = -1f }
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
@@ -280,7 +289,6 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     var tome by remember(model) { mutableStateOf(model.book.id) }
     LaunchedEffect(model.book.id) { if (tome != model.book.id) { tome = model.book.id; flash(model.book.title) } }
 
-    ReadingWindow(s, Color(theme.paper), chrome)
     LifecycleResumeEffect(model) { model.begin(); onPauseOrDispose { model.flush() } }
     val rules by app.dao.rules().collectAsState(null)
     LaunchedEffect(s.looks.keys, s.phrases) { s.wanted().let { if (it != model.wanted) model.wanted = it } }
@@ -353,6 +361,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
     }
     // Пока открыто меню или выделен текст, страница стоит на месте.
     val moving = auto && panel == Panel.NONE && !chrome && selection == null && editing == null && footnote == null && speaking?.playing != true
+    ReadingWindow(s, Color(theme.paper), chrome, busy = moving || speaking?.playing == true)
     LaunchedEffect(moving, view) { if (moving) { view.autoScroll(pace, density.density); auto = false } }
 
     // Вечером конец главы — хорошее место, чтобы остановиться.
