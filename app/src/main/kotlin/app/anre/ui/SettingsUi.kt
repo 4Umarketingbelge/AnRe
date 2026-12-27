@@ -124,7 +124,7 @@ fun ThemePicker(selected: String, onEdit: ((PageTheme) -> Unit)? = null, onPick:
                         .border(if (t.id == selected) 3.dp else 1.dp, if (t.id == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
                     Alignment.Center,
                 ) { Text("Аа", color = Color(t.ink), fontFamily = Fonts.PtSerif, fontSize = 20.sp) }
-                Text(themeLabel(t), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(themeLabel(t), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }

@@ -1,6 +1,7 @@
 package app.anre
 
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
@@ -10,6 +11,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -190,12 +194,12 @@ class ScreensTest : UiTest() {
         ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { await("Абзац 3.7."); shot("11-night") }
     }
 
-    @Test fun nightSkyTheme() = pickTheme("Ночное небо", "sky", 0xFF0B1433, "56-night-sky")
+    @Test fun nightSkyTheme() = pickTheme("Ночное небо", "sky", 0xFF0B1433, 0xFFEDB25E, "56-night-sky")
 
-    @Test fun scrollTheme() = pickTheme("Свиток", "scroll", 0xFFF3E1AE, "57-scroll")
+    @Test fun scrollTheme() = pickTheme("Свиток", "scroll", 0xFFF3E1AE, 0xFF17130C, "57-scroll")
 
     /** Тема выбирается прямо в книге, и страница сразу меняет цвет. */
-    private fun pickTheme(label: String, id: String, paper: Long, name: String) {
+    private fun pickTheme(label: String, id: String, paper: Long, ink: Long, name: String) {
         val b = shelf()
         ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
             await("Абзац 3.6.")
@@ -204,8 +208,13 @@ class ScreensTest : UiTest() {
             awaitButton("Оформление")
             rule.onNodeWithContentDescription("Оформление").performClick()
             await("Кегль")
-            rule.onNodeWithText(label).performScrollTo().performClick()
+            // performScrollTo здесь зацикливается: ряд тем крутится вбок внутри панели, которая крутится вниз.
+            rule.onNode(hasText(label) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
             eventually("тема не сменилась") { runBlocking { app.settings.data.first().theme } == id }
+            fun Bitmap.count(c: Long) = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }.count { it == c.toInt() }
+            eventually("буквы не перекрасились") { picture().count(ink) > 500 }
+            rule.onNode(hasText("День") and hasClickAction()).performTouchInput { down(center); repeat(8) { moveBy(Offset(-width * 0.5f, 0f)) }; up() }
+            rule.waitForIdle()
             shot("$name-panel")
             it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
             rule.waitUntil(5_000) { rule.onAllNodesWithText("Кегль").fetchSemanticsNodes().isEmpty() }
