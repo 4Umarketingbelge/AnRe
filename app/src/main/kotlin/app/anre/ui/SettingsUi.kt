@@ -589,7 +589,7 @@ private fun PrivacySettings() {
     ActionRow(stringResource(R.string.clear_stats)) { clearing = true }
     SliderRow(stringResource(R.string.goal_minutes), s.goalMinutes.toFloat(), 5f..240f, s.goalMinutes.toString()) { v -> set { it.copy(goalMinutes = Math.round(v / 5) * 5) } }
     SliderRow(stringResource(R.string.goal_books), s.goalBooks.toFloat(), 1f..200f, s.goalBooks.toString()) { v -> set { it.copy(goalBooks = v.toInt()) } }
-    if (clearing) ConfirmDialog(stringResource(R.string.clear_stats), stringResource(R.string.clear_stats_hint), stringResource(R.string.delete), { clearing = false }) { app.scope.launch { app.dao.clearSessions() } }
+    if (clearing) ConfirmDialog(stringResource(R.string.clear_stats), stringResource(R.string.clear_stats_hint), stringResource(R.string.delete), { clearing = false }) { app.scope.launch { app.dao.clearSessions(); app.settings.updateData { it.copy(people = emptySet()) } } }
 }
 
 /** Выбор папки для автокопии. Первая копия делается сразу, чтобы было видно, что всё работает. */
