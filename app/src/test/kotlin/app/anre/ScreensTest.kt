@@ -190,6 +190,27 @@ class ScreensTest : UiTest() {
         ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use { await("Абзац 3.7."); shot("11-night") }
     }
 
+    /** «Ночное небо» выбирается прямо в книге, страница сразу становится синей. */
+    @Test fun nightSkyTheme() {
+        val b = shelf()
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
+            await("Абзац 3.6.")
+            rule.onAllNodes(isRoot()).onFirst().performTouchInput { down(Offset(width * 0.5f, height * 0.5f)); up() }
+            rule.mainClock.advanceTimeBy(1000)
+            awaitButton("Оформление")
+            rule.onNodeWithContentDescription("Оформление").performClick()
+            await("Кегль")
+            rule.onNodeWithText("Ночное небо").performScrollTo().performClick()
+            eventually("тема не сменилась") { runBlocking { app.settings.data.first().theme } == "sky" }
+            shot("56-night-sky-panel")
+            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("Кегль").fetchSemanticsNodes().isEmpty() }
+            shot("57-night-sky")
+            val page = picture()
+            assertEquals(0xFF0B1433.toInt(), page.getPixel(4, page.height / 2), "поле страницы")
+        }
+    }
+
     @Test fun scrollModeKeepsPlace() {
         val b = shelf()
         settings { it.copy(mode = ReadMode.SCROLL) }

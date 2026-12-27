@@ -504,6 +504,7 @@
     <string name="theme_graphite">Graphite</string>
     <string name="theme_paper">Paper</string>
     <string name="theme_sepia">Sepia</string>
+    <string name="theme_sky">Night sky</string>
     <string name="this_chapter">This chapter</string>
     <string name="time_left">Left: chapter %1$s, book %2$s</string>
     <string name="time_reading">Time reading</string>

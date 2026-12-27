@@ -107,6 +107,7 @@ import kotlinx.coroutines.withContext
 fun themeName(t: PageTheme): Int? = when (t.id) {
     "paper" -> R.string.theme_paper; "sepia" -> R.string.theme_sepia; "day" -> R.string.theme_day; "evening" -> R.string.theme_evening
     "graphite" -> R.string.theme_graphite; "amoled" -> R.string.theme_amoled; "amber" -> R.string.theme_amber; "forest" -> R.string.theme_forest
+    "sky" -> R.string.theme_sky
     else -> null
 }
 
