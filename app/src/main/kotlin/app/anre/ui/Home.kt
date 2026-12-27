@@ -117,6 +117,7 @@ fun HomeScreen() {
     val s = LocalSettings.current
     val all by app.books.collectAsState(null)
     val sessions by app.dao.sessions().collectAsState(emptyList())
+    val habits by app.habits.book.collectAsState(null)
     val add = rememberImporter()
     val folder = rememberFolderPicker()
     var picking by remember { mutableStateOf(false) }
@@ -155,6 +156,7 @@ fun HomeScreen() {
             if (s.backupFolder.isEmpty() && !s.backupAsked && books.size >= OFFER_BACKUP_FROM && books.any { it.openedAt != null }) item { BackupOffer() }
             item { ScanBar() }
             for (block in s.homeBlocks.filter { it !in s.hiddenHome }) when (block) {
+                HomeBlock.HABITS -> if (habits?.on == true) item { HabitsHome(habits!!, sessions) }
                 HomeBlock.FOR_YOU -> shelf(R.string.home_for_you, forYou.map { it.first }, null, { b -> forYou.first { it.first.id == b.id }.second.let { s -> stringResource(reasonLabel(s.field), if (s.field == TasteField.AUTHOR) s.because else s.value, s.because) } }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.RECENT -> shelf(R.string.home_recent, books.filter { it.openedAt != null }.take(12), { nav.library(LibraryFilter()) }) { nav.read(it.id) }
                 HomeBlock.ADDED -> shelf(R.string.home_added, rows.added, { nav.library(LibraryFilter(sort = SortBy.ADDED)) }) { nav.open(Route.Card(it.id)) }
@@ -193,6 +195,7 @@ fun HomeScreen() {
     if (arrange) Sheet({ arrange = false }) {
         Section(stringResource(R.string.arrange_home))
         s.homeBlocks.forEachIndexed { i, b ->
+            if (b == HomeBlock.HABITS && habits?.on != true) return@forEachIndexed
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     SwitchRow(stringResource(homeLabel(b)), b !in s.hiddenHome) { on -> app.update { it.copy(hiddenHome = if (on) it.hiddenHome - b else it.hiddenHome + b) } }
@@ -275,6 +278,7 @@ fun forYou(books: List<Book>, limit: Int = 12, order: SeriesOrder = SeriesOrder(
 }
 
 private fun homeLabel(b: HomeBlock) = when (b) {
+    HomeBlock.HABITS -> R.string.habits
     HomeBlock.FOR_YOU -> R.string.home_for_you
     HomeBlock.RECENT -> R.string.home_recent
     HomeBlock.UPDATES -> R.string.home_updates

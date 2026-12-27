@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +78,7 @@ fun StatsScreen() {
     val s = LocalSettings.current
     val sessions by app.dao.sessions().collectAsState(emptyList())
     val list by app.books.collectAsState(emptyList())
+    val habits by app.habits.book.collectAsState(null)
     val notes by app.dao.noteCount().collectAsState(0)
     val books = remember(list) { list.associateBy { it.id } }
     val stats = remember(sessions) { sessions.stats() }
@@ -112,6 +115,7 @@ fun StatsScreen() {
                     if (streak > 0) Hint(pluralStringResource(R.plurals.streak, streak, streak))
                 }
             }
+            if (habits?.on == true) item { ActionRow(stringResource(R.string.habits), stringResource(R.string.habits_stats_hint), Icons.Default.TaskAlt) { nav.open(Route.Habits) } }
             item { Section(stringResource(R.string.calendar)); ActivityCalendar(stats.byDay, today, s.goalMinutes) }
             item { RuneCollection(list, sessions, notes) }
             item {

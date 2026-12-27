@@ -380,6 +380,7 @@ fun SettingsPartScreen(part: SettingsPart, find: String = "") {
                 when (part) {
                     SettingsPart.LOOK -> LookSettings()
                     SettingsPart.READING -> ReadingSettings()
+                    SettingsPart.HABITS -> HabitSettings()
                     SettingsPart.CONTROLS -> ControlSettings()
                     SettingsPart.VOICE -> {
                         TtsSettings()

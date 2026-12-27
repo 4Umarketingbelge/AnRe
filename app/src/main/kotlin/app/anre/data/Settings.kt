@@ -24,7 +24,7 @@ enum class ReadMode { PAGES, SCROLL }
 enum class TurnStyle { NONE, SLIDE, PAPER }
 enum class TapAction { NONE, NEXT, PREVIOUS, MENU, BOOKMARK, THEME, CONTENTS, SPEAK, NEXT_CHAPTER, PREVIOUS_CHAPTER }
 enum class StatusItem { CLOCK, BATTERY, CHAPTER, PERCENT, TIME_LEFT }
-enum class HomeBlock { UPDATES, AUDIO, WORDS, FOR_YOU, ADDED, RECENT, SMART, FANDOMS, SERIES, PLANNED, QUOTE, STATS }
+enum class HomeBlock { HABITS, UPDATES, AUDIO, WORDS, FOR_YOU, ADDED, RECENT, SMART, FANDOMS, SERIES, PLANNED, QUOTE, STATS }
 enum class ScreenOrientation { AUTO, PORTRAIT, LANDSCAPE, REVERSE }
 
 /** Цвета страницы. [name] пуст у встроенных тем: их названия лежат в ресурсах. */
