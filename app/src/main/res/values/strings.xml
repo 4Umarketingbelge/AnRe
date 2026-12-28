@@ -635,6 +635,7 @@
     <string name="start_reading">Start reading</string>
     <string name="join_series">Read as one book</string>
     <string name="join_series_hint">Volumes follow one another without going back to the shelf; contents and progress are shared</string>
+    <string name="joined_place">%1$s · part %2$d of %3$d</string>
     <string name="auto_backup">Automatic copy</string>
     <string name="auto_backup_hint">Saves positions, notes and settings to a folder you choose, on its own</string>
     <string name="auto_backup_busy">Saving a copy…</string>

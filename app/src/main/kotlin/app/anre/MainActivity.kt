@@ -110,6 +110,7 @@ import app.anre.ui.OpeningCover
 import app.anre.work.WebWorker
 import app.anre.ui.DictionariesScreen
 import app.anre.work.SyncWorker
+import app.anre.reader.continued
 import app.anre.ui.FindVolumeScreen
 import app.anre.ui.TrainingScreen
 import app.anre.ui.AudiobooksScreen
@@ -398,7 +399,7 @@ private suspend fun openIntent(context: Context, i: Intent, nav: Nav, snackbar: 
     MainActivity.listenId(i)?.let { id -> if (app.dao.audioItem(id) != null && nav.top != Route.Listen(id)) nav.open(Route.Listen(id)); return }
     if (i.action == MainActivity.UPDATE) { nav.settings(SettingsPart.UPDATES); return }
     if (i.action == MainActivity.HABITS) { nav.tab(0); nav.open(Route.Habits); return }
-    if (MainActivity.isContinue(i)) { app.dao.lastOpened()?.let { nav.read(it.id) }; return }
+    if (MainActivity.isContinue(i)) { app.continued()?.let { nav.read(it.id) }; return }
     val results: List<ImportResult> = when (i.action) {
         Intent.ACTION_VIEW -> i.data?.let { app.library.import(it) }
         Intent.ACTION_SEND -> {

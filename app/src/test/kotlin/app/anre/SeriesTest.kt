@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.test.core.app.ActivityScenario
@@ -19,6 +21,11 @@ import app.anre.data.ReadMode
 import app.anre.data.TurnStyle
 import app.anre.reader.ReaderModel
 import app.anre.reader.savePosition
+import app.anre.reader.continued
+import app.anre.reader.joinedPlace
+import app.anre.reader.readingNow
+import app.anre.reader.recentBooks
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -97,6 +104,64 @@ class SeriesTest : UiTest() {
         assertEquals(listOf(a.id, b.id, c.id), m.volumes.map { it.book.id })
         assertEquals(3 + current(b).chapter, m.position.chapter)
         assertEquals(12, m.index.chapters.size)
+    }
+
+    /** Вернулись с первой страницы второго тома на последнюю первого: первый снова читается, и главная показывает его. */
+    @Test fun turningBackReopensTheVolume() {
+        val (a, b) = volumes(true)
+        val model = runBlocking { app.savePosition(a, 2, 7, 0, null); assertNotNull(ReaderModel.open(app, a.id)) }
+        model.moved(Anchor(3))
+        eventually("первый том прочитан") { current(a).status == BookStatus.FINISHED && current(b).status == BookStatus.READING }
+        model.moved(Anchor(2, 7, 0))
+        eventually("первый том снова читается") { current(a).let { it.status == BookStatus.READING && it.timesRead == 0 && it.finishedAt == null } }
+        runBlocking { model.save() }
+        assertEquals(a.id, runBlocking { app.continued() }?.id)
+        // Дальше он снова отмечается прочитанным, и ровно один раз.
+        model.moved(Anchor(3))
+        eventually("первый том опять прочитан") { current(a).let { it.status == BookStatus.FINISHED && it.timesRead == 1 } }
+        runBlocking { model.save() }
+        assertEquals(b.id, runBlocking { app.continued() }?.id)
+    }
+
+    /** Цикл объединили из второго тома: на главной первый, пока он не дочитан, и весь цикл занимает одно место. */
+    @Test fun homeShowsTheJoinedBook() {
+        val (a, b) = volumes(true)
+        runBlocking {
+            app.savePosition(a, 1, 4, 0, null)
+            app.library.setStatus(a.id, BookStatus.READING)
+            app.savePosition(b, 0, 0, 0, null)
+            app.library.setStatus(b.id, BookStatus.READING)
+            assertEquals(a.id, app.continued()?.id, "виджет ведёт туда же")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            // Сначала видна только начатая книга, остальная библиотека подгружается следом.
+            await("Всего"); await("Северные маяки · часть 1 из 3"); shot("43-joined-home")
+            rule.onNodeWithText("Продолжить чтение").performSemanticsAction(SemanticsActions.OnClick)
+            await("Абзац 2.")
+        }
+    }
+
+    @Test fun placeInTheJoinedBook() = runBlocking<Unit> {
+        val (a, b, c) = volumes(true)
+        val s = app.settings.data.first()
+        fun at(x: Book, p: Float, opened: Long?, status: BookStatus = BookStatus.READING, finished: Long? = null) = x.copy(progress = p, openedAt = opened, status = status, finishedAt = finished, chars = 1000, words = 200)
+        fun now(vararg l: Book, settings: app.anre.data.AppSettings = s) = l.sortedByDescending { it.openedAt ?: 0 }.let { readingNow(it, settings) }
+        val done = BookStatus.FINISHED
+        val new = BookStatus.NEW
+        assertEquals(a.id, now(at(a, 0.4f, 1), at(b, 0f, 2), at(c, 0f, null, new))?.book?.id, "второй том только открыли")
+        assertEquals(b.id, now(at(a, 0.4f, 1), at(b, 0.2f, 2), at(c, 0f, null, new))?.book?.id, "второй том уже читают")
+        assertEquals(b.id, now(at(a, 0.99f, 1, done, 2), at(b, 0f, 3), at(c, 0f, null, new))?.book?.id, "первый дочитан")
+        assertEquals(b.id, now(at(a, 0.99f, 1, done, 2), at(b, 0f, null, new), at(c, 0f, null, new))?.book?.id, "дальше следующий том")
+        assertEquals(a.id, now(at(a, 0.3f, 5, done, 2), at(b, 0f, 3), at(c, 0f, null, new))?.book?.id, "прочитанный том открыли снова")
+        assertEquals(b.id, now(at(a, 0.3f, 5, done, 2), at(b, 0.5f, 3), at(c, 0f, null, new))?.book?.id, "в прочитанный том только заглянули")
+        assertEquals(null, now(at(a, 0.99f, 1, done, 2), at(b, 0.99f, 3, done, 4), at(c, 0.99f, 5, done, 6)), "цикл дочитан")
+        assertEquals(null, now(at(a, 0.4f, 1), at(b, 0.1f, 2, BookStatus.DROPPED), at(c, 0f, null, new)), "цикл брошен")
+        assertEquals(b.id, now(at(a, 0.4f, 1), at(b, 0f, 2), at(c, 0f, null, new), settings = s.join("Северные маяки", false))?.book?.id, "без объединения тома сами по себе")
+        val place = assertNotNull(joinedPlace(listOf(at(a, 0.99f, 1, done, 2), at(b, 0.5f, 3), at(c, 0f, null, new)), at(b, 0.5f, 3)))
+        assertEquals(0.5f, place.progress, 0.001f)
+        assertEquals(300, place.wordsLeft)
+        assertEquals(2 to 3, place.number to place.volumes.size)
+        assertEquals(listOf(a.id), recentBooks(listOf(at(b, 0f, 2), at(a, 0.4f, 1), at(c, 0f, null, new)), s, 12).map { it.id })
     }
 
     /** Короткие главы подгружаются и выгружаются на ходу по несколько за раз: место при этом не прыгает. */

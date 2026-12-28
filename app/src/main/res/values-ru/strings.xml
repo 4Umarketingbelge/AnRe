@@ -634,6 +634,7 @@
     <string name="start_reading">Начать читать</string>
     <string name="join_series">Читать как одну книгу</string>
     <string name="join_series_hint">Тома идут подряд, без выхода на полку; оглавление и прогресс общие</string>
+    <string name="joined_place">%1$s · часть %2$d из %3$d</string>
     <string name="auto_backup">Автоматическая копия</string>
     <string name="auto_backup_hint">Сама сохраняет позиции, заметки и настройки в выбранную папку</string>
     <string name="auto_backup_busy">Сохраняю копию…</string>
