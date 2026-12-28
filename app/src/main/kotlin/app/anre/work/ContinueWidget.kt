@@ -13,6 +13,7 @@ import app.anre.MainActivity
 import app.anre.R
 import app.anre.app
 import app.anre.data.Book
+import app.anre.reader.continued
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import android.os.Bundle
@@ -32,7 +33,7 @@ class ContinueWidget : AppWidgetProvider() {
         suspend fun refresh(context: Context) {
             val app = context.app
             val locked = app.settings.data.first().lock
-            val book = app.dao.lastOpened()
+            val book = app.continued()
             val hidden = book == null || locked
             val quote = if (locked) null else quoteOfDay(app.dao.highlights().first())?.quote?.trim()
             val manager = AppWidgetManager.getInstance(context)

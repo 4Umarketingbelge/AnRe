@@ -67,6 +67,7 @@ import app.anre.reader.Sheet
 import java.text.DateFormat
 import java.time.LocalDate
 import java.util.Date
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.produceState
@@ -74,7 +75,10 @@ import app.anre.core.Suggestion
 import app.anre.core.Taste
 import app.anre.core.TasteField
 import app.anre.core.Traits
+import app.anre.reader.ReadingPlace
 import app.anre.reader.SeriesOrder
+import app.anre.reader.readingNow
+import app.anre.reader.recentBooks
 import app.anre.data.Shelf
 import app.anre.data.ShelfBook
 import kotlinx.coroutines.Dispatchers
@@ -129,7 +133,13 @@ fun HomeScreen() {
 
     val books = all
     // Большая библиотека читается не мгновенно, а открыть начатую книгу хочется сразу.
-    val last by produceState<Book?>(null) { value = app.dao.lastOpened()?.takeIf { it.status !in setOf(BookStatus.FINISHED, BookStatus.DROPPED) } }
+    val last by produceState<ReadingPlace?>(null) {
+        val b = app.dao.lastOpened() ?: return@produceState
+        val set = app.settings.data.first()
+        value = readingNow(if (set.joins(b)) app.dao.allBooks().sortedByDescending { it.openedAt ?: 0 } else listOf(b), set)
+    }
+    val reading = remember(books, s.joined) { books?.let { readingNow(it, s) } }
+    val recent = remember(books, s.joined) { books?.let { recentBooks(it, s, 12) }.orEmpty() }
     val rows by produceState(HomeRows(), books, shelves, links) { value = if (books == null) HomeRows() else withContext(Dispatchers.Default) { HomeRows.of(books, shelves, links) } }
     val forYou = rows.forYou
 
@@ -141,9 +151,7 @@ fun HomeScreen() {
             return@TabScreen
         }
         LazyColumn(m, contentPadding = PaddingValues(bottom = 24.dp)) {
-            books.firstOrNull { it.openedAt != null && it.status !in setOf(BookStatus.FINISHED, BookStatus.DROPPED) }?.let { b ->
-                item { Current(b, wpm) }
-            }
+            reading?.let { item { Current(it, wpm) } }
             if (s.backupFolder.isNotEmpty() && s.backupFailed) item {
                 ActionRow(stringResource(R.string.auto_backup_failed), stringResource(R.string.auto_backup_failed_hint), Icons.Default.Warning) { nav.settings(SettingsPart.BACKUP) }
             }
@@ -158,7 +166,7 @@ fun HomeScreen() {
             for (block in s.homeBlocks.filter { it !in s.hiddenHome }) when (block) {
                 HomeBlock.HABITS -> if (habits?.on == true) item { HabitsHome(habits!!, sessions) }
                 HomeBlock.FOR_YOU -> shelf(R.string.home_for_you, forYou.map { it.first }, null, { b -> forYou.first { it.first.id == b.id }.second.let { s -> stringResource(reasonLabel(s.field), if (s.field == TasteField.AUTHOR) s.because else s.value, s.because) } }) { nav.open(Route.Card(it.id)) }
-                HomeBlock.RECENT -> shelf(R.string.home_recent, books.filter { it.openedAt != null }.take(12), { nav.library(LibraryFilter()) }) { nav.read(it.id) }
+                HomeBlock.RECENT -> shelf(R.string.home_recent, recent, { nav.library(LibraryFilter()) }) { nav.read(it.id) }
                 HomeBlock.ADDED -> shelf(R.string.home_added, rows.added, { nav.library(LibraryFilter(sort = SortBy.ADDED)) }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.PLANNED -> shelf(R.string.home_planned, books.filter { it.status == BookStatus.PLANNED }.take(12), { nav.library(LibraryFilter(BookStatus.PLANNED)) }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.FANDOMS -> item { FandomStrip(rows.fandoms) }
@@ -345,7 +353,8 @@ private fun Counts(books: List<Book>) {
 
 /** Главная карточка: одно касание — и книга открыта на том же месте. */
 @Composable
-private fun Current(b: Book, wpm: Int) {
+private fun Current(place: ReadingPlace, wpm: Int) {
+    val b = place.book
     val nav = LocalNav.current
     val app = LocalContext.current.app
     var left by remember(b.id) { mutableStateOf<Int?>(null) }
@@ -376,11 +385,12 @@ private fun Current(b: Book, wpm: Int) {
                 Text(stringResource(R.string.reading_now).uppercase(), Modifier.padding(bottom = 6.dp), color = gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text(b.title, color = ink, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (b.author.isNotBlank()) Text(b.author, color = soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (place.joined) Text(stringResource(R.string.joined_place, b.series.trim(), place.number, place.volumes.size), color = soft, style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    LinearProgressIndicator({ b.progress }, Modifier.weight(1f), color = gold, trackColor = soft.copy(alpha = 0.35f))
-                    Text(percent(b.progress), color = ink, style = MaterialTheme.typography.labelLarge)
+                    LinearProgressIndicator({ place.progress }, Modifier.weight(1f), color = gold, trackColor = soft.copy(alpha = 0.35f))
+                    Text(percent(place.progress), color = ink, style = MaterialTheme.typography.labelLarge)
                 }
-                left?.let { Text(stringResource(R.string.time_left, duration(ReadingStats.minutesLeft(it, wpm)), duration(ReadingStats.minutesLeft(b.wordsLeft, wpm))), color = soft, style = MaterialTheme.typography.bodySmall) }
+                left?.let { Text(stringResource(R.string.time_left, duration(ReadingStats.minutesLeft(it, wpm)), duration(ReadingStats.minutesLeft(place.wordsLeft, wpm))), color = soft, style = MaterialTheme.typography.bodySmall) }
                 Button({ nav.read(b.id) }, Modifier.padding(top = 8.dp), colors = ButtonDefaults.buttonColors(gold, if (plain) Color.White else Color(0xFF2B2010))) { Text(stringResource(R.string.continue_reading)) }
             }
         }

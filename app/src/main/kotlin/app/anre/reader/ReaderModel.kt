@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import app.anre.tts.Speech
 import app.anre.tts.TtsService
 import java.io.IOException
@@ -99,6 +100,9 @@ class ReaderModel(val app: AnreApp, val volumes: List<Volume>, opened: Book, rul
     private val cache = object : LruCache<Int, DisplayChapter>(5) {}
     private val rawCache = LruCache<Int, Chapter>(5)
     private var saveJob: Job? = null
+    /** Тома, отмеченные прочитанными при переходе в следующий, какими они были до этого. */
+    private val unfinished = ConcurrentHashMap<String, Book>()
+    private var finishing: Job? = null
 
     private val charsBefore: IntArray = IntArray(index.chapters.size + 1).also { a -> index.chapters.forEachIndexed { i, c -> a[i + 1] = a[i] + c.chars } }
     private val totalChars get() = charsBefore.last()
@@ -199,18 +203,33 @@ class ReaderModel(val app: AnreApp, val volumes: List<Volume>, opened: Book, rul
         session.moved(wordIndex(from), wordIndex(a))
         position = a
         // Перевернули последнюю страницу тома: он прочитан, начался следующий.
-        if (a.chapter == from.chapter + 1) crossed(from, a) else entered(from, a)
+        if (a.chapter == from.chapter + 1) crossed(from, a) else { if (a.chapter == from.chapter - 1) returned(from, a); entered(from, a) }
         saveSoon()
     }
 
     private fun crossed(from: Anchor, to: Anchor) {
         val left = volume(from.chapter)
         if (left === volume(to.chapter)) return
-        app.scope.launch {
+        val before = finishing
+        finishing = app.scope.launch {
+            before?.join()
             app.savePosition(left.book, from.chapter - left.first, from.block, from.offset, runCatching { raw(from.chapter) }.getOrNull())
-            if (app.dao.book(left.book.id)?.status != BookStatus.FINISHED) app.library.setStatus(left.book.id, BookStatus.FINISHED)
+            val b = app.dao.book(left.book.id)
+            if (b != null && b.status != BookStatus.FINISHED) { unfinished[b.id] = b; app.library.setStatus(b.id, BookStatus.FINISHED) }
         }
         entered(from, to)
+    }
+
+    /** Перелистнули назад, в том, который только что сам отметился прочитанным: он снова читается. */
+    private fun returned(from: Anchor, to: Anchor) {
+        val now = volume(to.chapter).book.id
+        if (now == volume(from.chapter).book.id) return
+        val before = finishing
+        finishing = app.scope.launch {
+            before?.join()
+            val was = unfinished.remove(now) ?: return@launch
+            app.library.edit(now) { if (it.status == BookStatus.FINISHED) it.copy(status = was.status, finishedAt = was.finishedAt, timesRead = was.timesRead) else it }
+        }
     }
 
     private fun entered(from: Anchor, to: Anchor) {
