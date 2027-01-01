@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
-import androidx.work.testing.WorkManagerTestInitHelper
 import app.anre.data.Book
 import app.anre.data.HttpError
 import app.anre.data.ImportResult
@@ -63,7 +62,6 @@ class SiteTest : UiTest() {
 
     init {
         settings { it.copy(network = true) }
-        WorkManagerTestInitHelper.initializeTestWorkManager(app)
         app.sources.pause = 1
         (app as TestApp).net = { url -> Fake(url, site[url] ?: Reply(ByteArray(0), "text/html", 404)).also { asked += it } }
         CookieManager.getInstance().setCookie("https://author.today/", "LoginCookie=abc")

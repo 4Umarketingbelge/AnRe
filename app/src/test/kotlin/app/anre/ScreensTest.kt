@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -33,6 +34,7 @@ import app.anre.data.AppSettings
 import app.anre.data.CheckLog
 import app.anre.data.Note
 import app.anre.data.NoteKind
+import app.anre.data.PageTheme
 import app.anre.data.ReadMode
 import app.anre.data.Rule as DisplayRule
 import app.anre.data.RuleKind
@@ -224,6 +226,52 @@ class ScreensTest : UiTest() {
             val margin = (0 until page.height).groupingBy { page.getPixel(4, it) }.eachCount().maxBy { it.value }.key
             assertEquals(paper.toInt(), margin, "поле страницы")
         }
+    }
+
+    /** «Свиток» и перенесённая из Moon+ тема становятся первыми, и порядок остаётся после перезапуска. */
+    @Test fun favouriteThemesGoFirst() {
+        val b = shelf()
+        settings { it.copy(customThemes = listOf(PageTheme("moon", 0xFF102030, 0xFFE0D0B0, 0xFFE0D0B0, name = "Moon+")), theme = "moon") }
+        fun order() = runBlocking { app.settings.data.first().themes.map { it.id } }
+        fun press(label: String, row: Int) = rule.onAllNodesWithContentDescription(label)[row].performSemanticsAction(SemanticsActions.OnClick)
+        fun openStyle() {
+            await("Абзац 3.6.")
+            rule.onAllNodes(isRoot()).onFirst().performTouchInput { down(Offset(width * 0.5f, height * 0.5f)); up() }
+            rule.mainClock.advanceTimeBy(1000)
+            awaitButton("Оформление")
+            rule.onNodeWithContentDescription("Оформление").performClick()
+            await("Кегль")
+        }
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
+            openStyle()
+            rule.onNodeWithText("Порядок").performSemanticsAction(SemanticsActions.OnClick)
+            await("Порядок цветов"); shot("58-theme-order")
+            // Нажимаем по номеру строки, поэтому ждём, пока новый порядок дойдёт до экрана. Последняя надпись — в верхнем окне.
+            fun row(name: String) = rule.onAllNodesWithText(name).fetchSemanticsNodes().last().positionInRoot.y
+            press("В начало", order().indexOf("moon")); eventually("Moon+ не первая") { order().first() == "moon" && row("Moon+") < row("Бумага") }
+            press("В начало", order().indexOf("scroll")); eventually("«Свиток» не первый") { order().take(3) == listOf("scroll", "moon", "paper") && row("Свиток") < row("Moon+") }
+            press("Ниже", 0); eventually("ниже не сдвинулся") { order().take(2) == listOf("moon", "scroll") && row("Moon+") < row("Свиток") }
+            press("Выше", 1); eventually("выше не сдвинулся") { order().take(2) == listOf("scroll", "moon") && row("Свиток") < row("Moon+") }
+            shot("58-theme-order-done")
+        }
+        assertEquals("moon", runBlocking { app.settings.data.first().theme }, "перестановка не меняет выбранную тему")
+        ActivityScenario.launch<MainActivity>(MainActivity.bookIntent(app, b.id)).use {
+            openStyle()
+            fun x(name: String) = rule.onNode(hasText(name) and hasClickAction()).fetchSemanticsNode().positionInRoot.x
+            assertTrue(x("Свиток") < x("Moon+") && x("Moon+") < x("Бумага"), "ряд тем в книге идёт в новом порядке")
+            shot("58-theme-order-panel")
+            rule.onNodeWithText("Порядок").performSemanticsAction(SemanticsActions.OnClick); await("Сбросить")
+            rule.onNodeWithText("Сбросить").performSemanticsAction(SemanticsActions.OnClick)
+            eventually("порядок не сбросился") { order() == PageTheme.BUILT_IN.map { it.id } + "moon" }
+        }
+    }
+
+    @Test fun newThemesDoNotPushFavourites() {
+        val s = AppSettings(themeOrder = listOf("scroll", "gone", "day"))
+        assertEquals(listOf("scroll", "day", "paper"), s.themes.take(3).map { it.id })
+        assertEquals(PageTheme.BUILT_IN.size, s.themes.size)
+        assertEquals("paper", s.pageTheme("gone").id)
+        assertEquals(s, s.moveTheme("gone", 0))
     }
 
     @Test fun scrollModeKeepsPlace() {

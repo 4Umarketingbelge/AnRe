@@ -282,6 +282,7 @@
     <string name="moon_title">Перенос из Moon+ Reader</string>
     <string name="more">Ещё</string>
     <string name="move_down">Ниже</string>
+    <string name="move_first">В начало</string>
     <string name="move_up">Выше</string>
     <string name="my_theme">Моя тема</string>
     <string name="net_broken">Сайт отклонил или оборвал соединение</string>
@@ -365,6 +366,8 @@
     <string name="read_from_here">Слушать отсюда</string>
     <string name="reading">Чтение</string>
     <string name="reading_history">История чтения</string>
+    <string name="switch_book">Последние книги</string>
+    <string name="switch_book_empty">Других начатых книг пока нет</string>
     <string name="reading_now">Сейчас читаю</string>
     <string name="reading_speed">Скорость</string>
     <string name="reading_takes">Читать примерно %1$s</string>
@@ -526,6 +529,9 @@
     <string name="theme_evening">Вечер</string>
     <string name="theme_forest">Лес</string>
     <string name="theme_graphite">Графит</string>
+    <string name="theme_order">Порядок цветов</string>
+    <string name="theme_order_button">Порядок</string>
+    <string name="theme_order_reset">Сбросить</string>
     <string name="theme_paper">Бумага</string>
     <string name="theme_scroll">Свиток</string>
     <string name="theme_sepia">Сепия</string>
@@ -1008,4 +1014,12 @@
     <string name="habits_part">Когда</string>
     <string name="habits_trait">Что развивает</string>
     <string name="habits_restore">Вернуть исходный набор</string>
+    <string name="document">Документ</string>
+    <string name="document_hint">Стоит на полке «Документы» и не попадает в статистику чтения</string>
+    <string name="documents">Документы</string>
+    <string name="documents_added">В «Документы» добавлено: %1$d</string>
+    <string name="kind_books">Книги</string>
+    <string name="move_to">Перенести в</string>
+    <string name="only_documents">Книг пока нет</string>
+    <string name="only_documents_hint">Ваши файлы стоят на полке «Документы»</string>
 </resources>

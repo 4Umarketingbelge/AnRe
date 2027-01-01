@@ -23,6 +23,7 @@ import app.anre.data.Habits
 import app.anre.data.Http
 import app.anre.data.Library
 import app.anre.data.MoonImport
+import app.anre.data.Session
 import app.anre.data.Sources
 import app.anre.data.Updater
 import app.anre.data.settingsStore
@@ -37,7 +38,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -87,6 +90,11 @@ open class AnreApp : Application(), Configuration.Provider {
 
     /** Общий на все экраны список. Пока книги готовятся в фоне, он меняется каждую секунду: перечитывать базу чаще нет смысла. */
     val books: Flow<List<Book>> by lazy { dao.books().conflate().transform { emit(it); delay(250) }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1) }
+    /** Сеансы для статистики, рун и героя: время над документами чтением книг не считается. */
+    val sessions: Flow<List<Session>> by lazy {
+        combine(books.map { l -> l.filter { it.isDocument }.mapTo(HashSet()) { it.id } }.distinctUntilChanged(), dao.sessions()) { papers, all -> if (papers.isEmpty()) all else all.filter { it.bookId !in papers } }
+            .flowOn(Dispatchers.Default)
+    }
     val waiting: Flow<Int> by lazy { dao.waiting() }
     val broken: Flow<Int> by lazy { dao.broken() }
 

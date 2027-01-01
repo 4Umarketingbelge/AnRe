@@ -283,6 +283,7 @@
     <string name="moon_title">From Moon+ Reader</string>
     <string name="more">More</string>
     <string name="move_down">Move down</string>
+    <string name="move_first">Move to the top</string>
     <string name="move_up">Move up</string>
     <string name="my_theme">My theme</string>
     <string name="net_broken">The connection was refused or interrupted</string>
@@ -366,6 +367,8 @@
     <string name="read_from_here">Read aloud from here</string>
     <string name="reading">Reading</string>
     <string name="reading_history">Reading history</string>
+    <string name="switch_book">Recent books</string>
+    <string name="switch_book_empty">No other books in progress yet</string>
     <string name="reading_now">Reading now</string>
     <string name="reading_speed">Speed</string>
     <string name="reading_takes">About %1$s of reading</string>
@@ -527,6 +530,9 @@
     <string name="theme_evening">Evening</string>
     <string name="theme_forest">Forest</string>
     <string name="theme_graphite">Graphite</string>
+    <string name="theme_order">Order of colours</string>
+    <string name="theme_order_button">Order</string>
+    <string name="theme_order_reset">Reset</string>
     <string name="theme_paper">Paper</string>
     <string name="theme_scroll">Scroll</string>
     <string name="theme_sepia">Sepia</string>
@@ -1001,4 +1007,12 @@
     <string name="habits_part">When</string>
     <string name="habits_trait">What it builds</string>
     <string name="habits_restore">Bring back the original set</string>
+    <string name="document">Document</string>
+    <string name="document_hint">Kept on the Documents shelf and left out of reading statistics</string>
+    <string name="documents">Documents</string>
+    <string name="documents_added">Added to Documents: %1$d</string>
+    <string name="kind_books">Books</string>
+    <string name="move_to">Move to</string>
+    <string name="only_documents">No books yet</string>
+    <string name="only_documents_hint">Your files are on the Documents shelf</string>
 </resources>

@@ -12,6 +12,7 @@ import app.anre.data.AnreDb
 import app.anre.data.AppSettings
 import app.anre.data.Book
 import app.anre.data.BookFiles
+import app.anre.data.BookKind
 import app.anre.data.BookStatus
 import app.anre.data.Library
 import app.anre.data.Note
@@ -85,6 +86,19 @@ class SyncTest : UiTest() {
         phone.dao.deleteNote("n1"); phone.go(); tablet.go(); phone.go()
         assertEquals(listOf("n2"), tablet.dao.allNotes().map { it.id })
         assertEquals(listOf("n2"), phone.dao.allNotes().map { it.id })
+    }
+
+    /** Файл, перенесённый в документы на телефоне, уходит туда и на планшете, а прежняя версия приложения решения не отменяет. */
+    @Test fun documentShelfIsShared() = runBlocking<Unit> {
+        phone.put("Маяк", "h1", 500, 3); tablet.put("Маяк", "h1", 400, 1)
+        phone.connect(); tablet.connect(); phone.go(); tablet.go()
+        phone.dao.update(phone.book().copy(kind = BookKind.DOCUMENT)); phone.go(); tablet.go()
+        assertEquals(BookKind.DOCUMENT, tablet.book().kind)
+        // Оценка с устройства, где о документах ещё не знают.
+        tablet.dao.update(tablet.book().copy(rating = 4, kind = BookKind.AUTO)); tablet.go(); phone.go()
+        assertEquals(4 to BookKind.DOCUMENT, phone.book().let { it.rating to it.kind })
+        tablet.dao.update(tablet.book().copy(kind = BookKind.BOOK)); tablet.go(); phone.go()
+        assertEquals(BookKind.BOOK, phone.book().kind)
     }
 
     /** Ничего не изменилось — файл не переписывается, облако не тревожим. */

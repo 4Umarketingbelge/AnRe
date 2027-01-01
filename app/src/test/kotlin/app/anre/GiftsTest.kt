@@ -6,12 +6,15 @@ import androidx.test.core.app.ActivityScenario
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
+import androidx.work.testing.WorkManagerTestInitHelper
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class TestApp : AnreApp() {
     override val withGifts = false
     var net: ((String) -> java.net.HttpURLConnection)? = null
+    /** Настоящий WorkManager один на весь процесс: следит за условиями в своём потоке и роняет уже следующую проверку. */
+    override fun onCreate() { WorkManagerTestInitHelper.initializeTestWorkManager(this); super.onCreate() }
     override fun connect(url: String) = net?.invoke(url) ?: super.connect(url)
 }
 

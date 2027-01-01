@@ -36,7 +36,7 @@ class Option(val part: SettingsPart, val title: Int, val hint: Int? = null, val 
 val OPTIONS: List<Option> = buildList {
     fun MutableList<Option>.all(part: SettingsPart, vararg titles: Int) = titles.forEach { add(Option(part, it)) }
     with(SettingsPart.LOOK) {
-        listOf(R.string.font, R.string.font_size, R.string.font_weight, R.string.line_height, R.string.paragraph_spacing, R.string.margins, R.string.colors, R.string.justify, R.string.hyphens)
+        listOf(R.string.font, R.string.font_size, R.string.font_weight, R.string.line_height, R.string.paragraph_spacing, R.string.margins, R.string.colors, R.string.theme_order, R.string.justify, R.string.hyphens)
             .forEach { add(Option(this, it, target = R.string.page_style)) }
         add(Option(this, R.string.page_style, R.string.page_style_hint))
         add(Option(this, R.string.eink, R.string.eink_hint)); add(Option(this, R.string.cover_colors, R.string.cover_colors_hint))

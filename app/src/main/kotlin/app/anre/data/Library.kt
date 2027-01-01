@@ -554,6 +554,8 @@ class Library(private val context: Context, val dao: LibraryDao, val files: Book
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         writing.withLock {
+            // Без самого файла уже не узнать, что это был документ, и его время попало бы в статистику книг.
+            if (dao.book(id)?.isDocument == true) dao.deleteSessionsOf(id)
             dao.deleteBook(id)
             dao.deleteNotesOf(id)
             dao.forgetText(id)

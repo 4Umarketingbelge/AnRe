@@ -194,7 +194,7 @@ class LanShare(private val context: Context, private val library: Library, priva
             // Название и цикл читатель мог поправить руками. У книги, которая здесь уже была, остаётся своё.
             if (fresh) y = y.copy(
                 title = b.title, author = b.author, series = b.series, seriesIndex = b.seriesIndex, genre = b.genre, language = b.language, translator = b.translator, fandom = b.fandom,
-                characters = b.characters, pairing = b.pairing, ageRating = b.ageRating, completion = b.completion, tags = b.tags, sourceUrl = b.sourceUrl,
+                characters = b.characters, pairing = b.pairing, ageRating = b.ageRating, completion = b.completion, tags = b.tags, sourceUrl = b.sourceUrl, kind = b.kind,
                 prefs = BookPrefs.decode(b.prefs).copy(pair = "", pairPoints = emptyMap()).let { if (it == BookPrefs()) "" else it.encode() },
             )
             // Место берём оттуда, где книгу открывали позже.

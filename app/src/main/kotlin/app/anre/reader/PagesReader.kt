@@ -64,7 +64,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.anre.MainActivity
@@ -121,6 +120,7 @@ fun PagesReader(book: Book, startPage: Int?, onClose: () -> Unit, onOpenBook: (S
     var jump by remember { mutableIntStateOf(0) }
     var chrome by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
     var contents by remember { mutableStateOf(false) }
     var invert by rememberSaveable { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -215,7 +215,7 @@ fun PagesReader(book: Book, startPage: Int?, onClose: () -> Unit, onOpenBook: (S
             Surface(Modifier.align(Alignment.TopCenter), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconAction(Icons.AutoMirrored.Filled.ArrowBack, R.string.back, onClick = onClose)
-                    Text(book.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    BookSwitch(book, Modifier.weight(1f)) { chrome = false; switching = true }
                     IconAction(Icons.AutoMirrored.Filled.List, R.string.notes) { contents = true }
                     IconAction(Icons.Default.InvertColors, R.string.invert) { invert = !invert }
                     IconAction(if (marked != null) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, R.string.bookmark) {
@@ -238,6 +238,7 @@ fun PagesReader(book: Book, startPage: Int?, onClose: () -> Unit, onOpenBook: (S
         }
     }
     if (contents) Sheet({ contents = false }) { NotesList(notes, book = { null }, export = { notes.map { book to it } }) { go(it.chapter); contents = false } }
+    if (switching) SwitchPanel(remember { setOf(book.id) }, { switching = false }, onOpenBook)
     if (finished) FinishDialog(book, { finished = false }, onClose, onOpenBook)
 }
 

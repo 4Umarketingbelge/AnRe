@@ -123,6 +123,8 @@ data class AppSettings(
     // Оформление страницы
     val theme: String = "paper",
     val customThemes: List<PageTheme> = emptyList(),
+    /** Порядок тем, выбранный читателем; пусто — как задумано в приложении. */
+    val themeOrder: List<String> = emptyList(),
     val type: Typography = Typography(),
     val profiles: List<QuickProfile> = QuickProfile.BUILT_IN,
     val schedule: Boolean = false,
@@ -231,7 +233,19 @@ data class AppSettings(
     val ttsPitch: Float = 1f,
     val ttsPause: Int = 350,
 ) {
-    val themes: List<PageTheme> get() = PageTheme.BUILT_IN + customThemes
+    /** Темы в порядке читателя. Появившиеся позже встают в конец, чтобы не сдвигать любимые. */
+    val themes: List<PageTheme> get() = (PageTheme.BUILT_IN + customThemes).let { all ->
+        if (themeOrder.isEmpty()) all else all.sortedBy { t -> themeOrder.indexOf(t.id).let { if (it < 0) Int.MAX_VALUE else it } }
+    }
+
+    /** Ставит тему на место [to] в списке. */
+    fun moveTheme(id: String, to: Int): AppSettings {
+        val ids = themes.map { it.id }.toMutableList()
+        if (!ids.remove(id)) return this
+        ids.add(to.coerceIn(0, ids.size), id)
+        return copy(themeOrder = ids)
+    }
+
     fun pageTheme(id: String) = themes.firstOrNull { it.id == id } ?: PageTheme.BUILT_IN[0]
 
     /** Порядок, выбранный читателем, и новые разделы, которых тогда ещё не было. */

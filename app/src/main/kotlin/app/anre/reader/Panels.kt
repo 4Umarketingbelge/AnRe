@@ -136,6 +136,7 @@ import app.anre.ui.TtsSettings
 import app.anre.ui.exportNotes
 import app.anre.ui.percent
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -159,7 +160,7 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
     val app = LocalContext.current.app
     val s = LocalSettings.current
     when (panel) {
-        Panel.NONE -> {}
+        Panel.NONE, Panel.SWITCH -> {}
         Panel.RECAP -> Sheet(onClose) { RecapPanel(model, notes, onClose) }
         Panel.BEFORE -> if (previous != null) Sheet(onClose) { BeforePanel(previous, onClose) }
         Panel.LISTEN -> Sheet(onClose) { ListenPanel(model, onClose) }
@@ -188,7 +189,7 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
             }
         }
         Panel.AUTO -> Sheet(onClose) {
-            val own by produceState(0) { value = ReadingStats.wordsPerMinute(app.dao.allSessions().map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
+            val own by produceState(0) { value = ReadingStats.wordsPerMinute(app.sessions.first().map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
             SwitchRow(stringResource(R.string.rhythm), s.rhythm, stringResource(R.string.rhythm_hint)) { on -> app.update { it.copy(rhythm = on) } }
             if (s.rhythm) SliderRow(stringResource(R.string.speed), s.pace, 0.4f..3f, stringResource(R.string.wpm, ((if (own > 0) own else ReadingStats.DEFAULT_WPM) * s.pace).toInt())) { v -> app.update { it.copy(pace = v) } }
             else SliderRow(stringResource(R.string.speed), s.autoScroll, 5f..150f, s.autoScroll.toInt().toString()) { v -> app.update { it.copy(autoScroll = v) } }

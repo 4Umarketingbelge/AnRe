@@ -56,7 +56,8 @@ fun byFandom(books: List<Book>): List<Pair<String, List<Book>>> = books.flatMap 
 fun FandomsScreen() {
     val app = LocalContext.current.app
     val nav = LocalNav.current
-    val books by app.books.collectAsState(emptyList())
+    val all by app.books.collectAsState(emptyList())
+    val books = remember(all) { all.filter { !it.isDocument } }
     val running by app.library.recognizing.collectAsState()
     val groups = remember(books) { byFandom(books) }
     val none = remember(books) { books.count { it.fandom.isBlank() } }

@@ -198,7 +198,7 @@ fun HabitsScreen() {
     val app = LocalContext.current.app
     val nav = LocalNav.current
     val book by app.habits.book.collectAsState(null)
-    val sessions by app.dao.sessions().collectAsState(emptyList())
+    val sessions by app.sessions.collectAsState(emptyList())
     LaunchedEffect(Unit) { app.wakeHabits() }
     Screen(stringResource(R.string.habits), nav::back, { IconAction(Icons.Default.Settings, R.string.settings_title) { nav.open(Route.Settings(SettingsPart.HABITS)) } }) { m ->
         val b = book ?: return@Screen
