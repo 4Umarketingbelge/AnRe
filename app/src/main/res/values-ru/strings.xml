@@ -282,6 +282,7 @@
     <string name="moon_title">Перенос из Moon+ Reader</string>
     <string name="more">Ещё</string>
     <string name="move_down">Ниже</string>
+    <string name="move_first">В начало</string>
     <string name="move_up">Выше</string>
     <string name="my_theme">Моя тема</string>
     <string name="net_broken">Сайт отклонил или оборвал соединение</string>
@@ -526,6 +527,9 @@
     <string name="theme_evening">Вечер</string>
     <string name="theme_forest">Лес</string>
     <string name="theme_graphite">Графит</string>
+    <string name="theme_order">Порядок цветов</string>
+    <string name="theme_order_button">Порядок</string>
+    <string name="theme_order_reset">Сбросить</string>
     <string name="theme_paper">Бумага</string>
     <string name="theme_scroll">Свиток</string>
     <string name="theme_sepia">Сепия</string>
