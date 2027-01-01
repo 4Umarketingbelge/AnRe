@@ -32,9 +32,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.AlertDialog
@@ -54,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -130,6 +134,33 @@ fun ThemePicker(selected: String, onEdit: ((PageTheme) -> Unit)? = null, onPick:
     }
 }
 
+/** Порядок тем: любимые можно поставить первыми. Каждая строка окрашена в свою тему. */
+@Composable
+private fun ThemeOrder(onClose: () -> Unit) = Sheet(onClose) {
+    val app = LocalContext.current.app
+    val themes = LocalSettings.current.themes
+    Section(stringResource(R.string.theme_order)) {
+        TextButton({ app.update { it.copy(themeOrder = emptyList()) } }, enabled = LocalSettings.current.themeOrder.isNotEmpty()) { Text(stringResource(R.string.theme_order_reset)) }
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 8.dp, bottom = 16.dp), Arrangement.spacedBy(6.dp)) {
+        themes.forEachIndexed { i, t ->
+            key(t.id) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        themeLabel(t), Modifier.weight(1f).background(Color(t.paper), RoundedCornerShape(8.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
+                        color = Color(t.ink), fontFamily = Fonts.PtSerif, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    fun move(d: Int) = app.update { s -> s.moveTheme(t.id, s.themes.indexOfFirst { it.id == t.id } + d) }
+                    IconAction(Icons.Default.VerticalAlignTop, R.string.move_first, enabled = i > 0) { app.update { it.moveTheme(t.id, 0) } }
+                    IconAction(Icons.Default.ArrowUpward, R.string.move_up, enabled = i > 0) { move(-1) }
+                    IconAction(Icons.Default.ArrowDownward, R.string.move_down, enabled = i < themes.lastIndex) { move(1) }
+                }
+            }
+        }
+    }
+}
+
 /** Оформление страницы: тема и вся типографика. Используется в настройках и прямо в книге. */
 @Composable
 fun StyleEditor(themeId: String, type: Typography, onTheme: (String) -> Unit, onType: (Typography) -> Unit) {
@@ -139,6 +170,7 @@ fun StyleEditor(themeId: String, type: Typography, onTheme: (String) -> Unit, on
     val snackbar = LocalSnackbar.current
     var theme by remember { mutableStateOf<PageTheme?>(null) }
     var naming by remember { mutableStateOf(false) }
+    var ordering by remember { mutableStateOf(false) }
     var fontsVersion by remember { mutableIntStateOf(0) }
     val fonts by produceState(Fonts.BUILT_IN, fontsVersion) { value = Fonts.BUILT_IN + withContext(Dispatchers.IO) { app.files.fonts.list()?.sorted().orEmpty() } }
     val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -163,6 +195,7 @@ fun StyleEditor(themeId: String, type: Typography, onTheme: (String) -> Unit, on
         }
     }
     Section(stringResource(R.string.colors)) {
+        TextButton({ ordering = true }) { Text(stringResource(R.string.theme_order_button)) }
         TextButton({ val b = s.pageTheme(themeId); theme = b.copy(id = UUID.randomUUID().toString(), name = context.getString(R.string.my_theme)) }) { Text(stringResource(R.string.new_theme)) }
     }
     ThemePicker(themeId, { theme = it }, onTheme)
@@ -193,6 +226,7 @@ fun StyleEditor(themeId: String, type: Typography, onTheme: (String) -> Unit, on
             app.update { it.copy(customThemes = it.customThemes.filter { x -> x.id != t.id }) }; onTheme("paper")
         }) { n -> app.update { it.copy(customThemes = it.customThemes.filter { x -> x.id != n.id } + n) }; onTheme(n.id) }
     }
+    if (ordering) ThemeOrder { ordering = false }
     if (naming) InputDialog(stringResource(R.string.save_as_profile), label = stringResource(R.string.title), onDismiss = { naming = false }) { n ->
         if (n.isNotBlank()) app.update { it.copy(profiles = it.profiles + QuickProfile(UUID.randomUUID().toString(), themeId, type, it.brightness, it.dim, n)) }
     }

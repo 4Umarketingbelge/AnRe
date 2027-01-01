@@ -283,6 +283,7 @@
     <string name="moon_title">From Moon+ Reader</string>
     <string name="more">More</string>
     <string name="move_down">Move down</string>
+    <string name="move_first">Move to the top</string>
     <string name="move_up">Move up</string>
     <string name="my_theme">My theme</string>
     <string name="net_broken">The connection was refused or interrupted</string>
@@ -529,6 +530,9 @@
     <string name="theme_evening">Evening</string>
     <string name="theme_forest">Forest</string>
     <string name="theme_graphite">Graphite</string>
+    <string name="theme_order">Order of colours</string>
+    <string name="theme_order_button">Order</string>
+    <string name="theme_order_reset">Reset</string>
     <string name="theme_paper">Paper</string>
     <string name="theme_scroll">Scroll</string>
     <string name="theme_sepia">Sepia</string>
