@@ -10,7 +10,7 @@ data class SyncPlace(val chapter: Int, val block: Int, val offset: Int, val exce
 data class SyncStatus(val status: BookStatus = BookStatus.NEW, val finishedAt: Long? = null, val timesRead: Int = 0, val at: Long)
 
 @Serializable
-data class SyncOpinion(val rating: Int = 0, val favorite: Boolean = false, val at: Long)
+data class SyncOpinion(val rating: Int = 0, val favorite: Boolean = false, val at: Long, val kind: BookKind = BookKind.AUTO)
 
 /** Книга в общем файле: без текста, только приметы, по которым её узнаёт другое устройство. */
 @Serializable
@@ -37,6 +37,7 @@ data class SyncData(
 data class SyncHere(
     val entry: String, val chapter: Int, val block: Int, val offset: Int, val status: BookStatus, val finishedAt: Long? = null, val timesRead: Int = 0,
     val rating: Int = 0, val favorite: Boolean = false, /** Самое позднее место, о котором читатель здесь знает. */ val known: Long = 0,
+    val kind: BookKind = BookKind.AUTO,
 )
 
 /** Всё, что устройство помнит между обменами. */
@@ -62,17 +63,17 @@ object SyncMerge {
         val found = unknown.associateWith { free.strong(it) }
         for (b in unknown) {
             val e = found[b] ?: free.weak(b)
-            val blank = b.openedAt == null && b.status == BookStatus.NEW && b.rating == 0 && !b.favorite && b.id !in noted
+            val blank = b.openedAt == null && b.status == BookStatus.NEW && b.rating == 0 && !b.favorite && b.kind == BookKind.AUTO && b.id !in noted
             if (e == null && blank) continue
             val entry = e ?: SyncBook(b.id).also { entries[it.id] = it }
             fresh += b.id
-            here[b.id] = SyncHere(entry.id, b.chapter, b.block, b.offset, b.status, b.finishedAt, b.timesRead, b.rating, b.favorite)
+            here[b.id] = SyncHere(entry.id, b.chapter, b.block, b.offset, b.status, b.finishedAt, b.timesRead, b.rating, b.favorite, kind = b.kind)
             // Время изменений неизвестно: берём последнее чтение, чтобы старая библиотека не перебила свежие данные.
             val at = b.openedAt ?: b.addedAt
             val mine = SyncBook(
                 entry.id, place = b.openedAt?.let { place(b, it, 0) },
                 status = if (b.status == BookStatus.NEW && b.timesRead == 0) null else SyncStatus(b.status, b.finishedAt, b.timesRead, at),
-                opinion = if (b.rating == 0 && !b.favorite) null else SyncOpinion(b.rating, b.favorite, at),
+                opinion = if (b.rating == 0 && !b.favorite && b.kind == BookKind.AUTO) null else SyncOpinion(b.rating, b.favorite, at, b.kind),
             )
             entries[entry.id] = join(entry, mine, entry.id)
         }
@@ -82,13 +83,13 @@ object SyncMerge {
             if (id !in fresh) {
                 if (h.chapter != b.chapter || h.block != b.block || h.offset != b.offset) e = e.copy(place = place(b, maxOf(b.openedAt ?: now, (e.place?.at ?: 0) + 1), h.known))
                 if (h.status != b.status || h.finishedAt != b.finishedAt || h.timesRead != b.timesRead) e = e.copy(status = SyncStatus(b.status, b.finishedAt, b.timesRead, maxOf(now, (e.status?.at ?: 0) + 1)))
-                if (h.rating != b.rating || h.favorite != b.favorite) e = e.copy(opinion = SyncOpinion(b.rating, b.favorite, maxOf(now, (e.opinion?.at ?: 0) + 1)))
+                if (h.rating != b.rating || h.favorite != b.favorite || h.kind != b.kind) e = e.copy(opinion = SyncOpinion(b.rating, b.favorite, maxOf(now, (e.opinion?.at ?: 0) + 1), b.kind))
             }
             entries[h.entry] = e.copy(
                 title = b.title, author = b.author, chapters = if (b.ready) b.chapters else e.chapters, url = b.sourceUrl.ifEmpty { e.url },
                 hashes = add(e.hashes, b.hash), marks = add(e.marks, b.mark),
             )
-            here[id] = SyncHere(h.entry, b.chapter, b.block, b.offset, b.status, b.finishedAt, b.timesRead, b.rating, b.favorite, h.known)
+            here[id] = SyncHere(h.entry, b.chapter, b.block, b.offset, b.status, b.finishedAt, b.timesRead, b.rating, b.favorite, h.known, b.kind)
         }
 
         val all = LinkedHashMap<String, SyncNote>().apply { old.data.notes.forEach { put(it.note.id, it) } }

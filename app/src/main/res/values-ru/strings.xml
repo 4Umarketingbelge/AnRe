@@ -1008,4 +1008,12 @@
     <string name="habits_part">Когда</string>
     <string name="habits_trait">Что развивает</string>
     <string name="habits_restore">Вернуть исходный набор</string>
+    <string name="document">Документ</string>
+    <string name="document_hint">Стоит на полке «Документы» и не попадает в статистику чтения</string>
+    <string name="documents">Документы</string>
+    <string name="documents_added">В «Документы» добавлено: %1$d</string>
+    <string name="kind_books">Книги</string>
+    <string name="move_to">Перенести в</string>
+    <string name="only_documents">Книг пока нет</string>
+    <string name="only_documents_hint">Ваши файлы стоят на полке «Документы»</string>
 </resources>

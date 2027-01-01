@@ -76,7 +76,7 @@ fun StatsScreen() {
     val app = LocalContext.current.app
     val nav = LocalNav.current
     val s = LocalSettings.current
-    val sessions by app.dao.sessions().collectAsState(emptyList())
+    val sessions by app.sessions.collectAsState(emptyList())
     val list by app.books.collectAsState(emptyList())
     val habits by app.habits.book.collectAsState(null)
     val notes by app.dao.noteCount().collectAsState(0)
@@ -110,7 +110,7 @@ fun StatsScreen() {
                     val minutes = ((stats.byDay[today] ?: 0) / 60_000).toInt()
                     Text(stringResource(R.string.today_of_goal, duration(minutes), duration(s.goalMinutes)))
                     LinearProgressIndicator({ (minutes.toFloat() / s.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
-                    val done = list.count { b -> b.finishedAt?.let(::year) == today.year }
+                    val done = list.count { b -> !b.isDocument && b.finishedAt?.let(::year) == today.year }
                     Text(stringResource(R.string.books_of_goal, done, s.goalBooks))
                     LinearProgressIndicator({ (done.toFloat() / s.goalBooks.coerceAtLeast(1)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
                     val streak = stats.streak(today)
@@ -186,7 +186,7 @@ fun YearScreen() {
     val context = LocalContext.current
     val app = context.app
     val nav = LocalNav.current
-    val sessions by app.dao.sessions().collectAsState(emptyList())
+    val sessions by app.sessions.collectAsState(emptyList())
     val list by app.books.collectAsState(emptyList())
     val books = remember(list) { list.associateBy { it.id } }
     val now = LocalDate.now().year
@@ -195,7 +195,7 @@ fun YearScreen() {
     val years = remember(sessions) { (sessions.map { year(it.start) } + now).distinct().sortedDescending() }
     val own = remember(sessions, y) { sessions.filter { year(it.start) == y } }
     val sum = remember(own, y) { ReadingStats(own.map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }).summary(LocalDate.of(y, 1, 1), LocalDate.of(y, 12, 31)) }
-    val done = list.filter { b -> b.finishedAt?.let(::year) == y }
+    val done = list.filter { b -> !b.isDocument && b.finishedAt?.let(::year) == y }
     val rows = listOfNotNull(
         R.string.time_reading to duration((sum.timeMs / 60_000).toInt()),
         R.string.books_finished to done.size.toString(),

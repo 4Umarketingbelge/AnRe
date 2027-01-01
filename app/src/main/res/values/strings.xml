@@ -1001,4 +1001,12 @@
     <string name="habits_part">When</string>
     <string name="habits_trait">What it builds</string>
     <string name="habits_restore">Bring back the original set</string>
+    <string name="document">Document</string>
+    <string name="document_hint">Kept on the Documents shelf and left out of reading statistics</string>
+    <string name="documents">Documents</string>
+    <string name="documents_added">Added to Documents: %1$d</string>
+    <string name="kind_books">Books</string>
+    <string name="move_to">Move to</string>
+    <string name="only_documents">No books yet</string>
+    <string name="only_documents_hint">Your files are on the Documents shelf</string>
 </resources>

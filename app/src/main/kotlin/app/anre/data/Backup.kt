@@ -203,6 +203,7 @@ class Backup(private val context: Context, private val library: Library, private
                         it.copy(
                             chapter = b.chapter, block = b.block, offset = b.offset, excerpt = b.excerpt, chapterTitle = b.chapterTitle, progress = b.progress,
                             openedAt = b.openedAt, status = b.status, finishedAt = b.finishedAt ?: it.finishedAt, timesRead = maxOf(it.timesRead, b.timesRead),
+                            kind = if (b.kind == BookKind.AUTO) it.kind else b.kind,
                         )
                     }
                     updated++

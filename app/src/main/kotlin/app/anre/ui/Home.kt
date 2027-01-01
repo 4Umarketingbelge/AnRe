@@ -87,11 +87,13 @@ import kotlinx.coroutines.withContext
 fun List<Session>.stats() = ReadingStats(map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) })
 
 fun importMessage(context: Context, r: List<ImportResult>): String {
-    val added = r.count { it is ImportResult.Added }
+    val (papers, books) = r.filterIsInstance<ImportResult.Added>().partition { it.book.isDocument }
+    val added = books.size
     val same = r.count { it is ImportResult.Duplicate }
     val failed = r.filterIsInstance<ImportResult.Failed>()
     return listOfNotNull(
         if (added > 0) context.resources.getQuantityString(R.plurals.books_added, added, added) else null,
+        if (papers.isNotEmpty()) context.getString(R.string.documents_added, papers.size) else null,
         if (same > 0) context.getString(R.string.already_have, same) else null,
         failed.singleOrNull()?.let { "${it.name}: ${context.getString(errorLabel(it.error))}" } ?: if (failed.isNotEmpty()) context.getString(R.string.not_imported, failed.size) else null,
     ).joinToString(". ").ifEmpty { context.getString(R.string.nothing_found) }
@@ -120,7 +122,7 @@ fun HomeScreen() {
     val nav = LocalNav.current
     val s = LocalSettings.current
     val all by app.books.collectAsState(null)
-    val sessions by app.dao.sessions().collectAsState(emptyList())
+    val sessions by app.sessions.collectAsState(emptyList())
     val habits by app.habits.book.collectAsState(null)
     val add = rememberImporter()
     val folder = rememberFolderPicker()
@@ -132,6 +134,8 @@ fun HomeScreen() {
     val wpm = remember(sessions) { ReadingStats.wordsPerMinute(sessions.map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
 
     val books = all
+    // Документы видны в «Сейчас читаю» и «Недавних», а в счёт книг и советы не идут.
+    val own = remember(books) { books.orEmpty().filter { !it.isDocument } }
     // Большая библиотека читается не мгновенно, а открыть начатую книгу хочется сразу.
     val last by produceState<ReadingPlace?>(null) {
         val b = app.dao.lastOpened() ?: return@produceState
@@ -155,7 +159,7 @@ fun HomeScreen() {
             if (s.backupFolder.isNotEmpty() && s.backupFailed) item {
                 ActionRow(stringResource(R.string.auto_backup_failed), stringResource(R.string.auto_backup_failed_hint), Icons.Default.Warning) { nav.settings(SettingsPart.BACKUP) }
             }
-            item { Counts(books) }
+            item { Counts(own) }
             item {
                 FilledTonalButton({ picking = true }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), shape = RoundedCornerShape(16.dp)) {
                     Icon(Icons.Default.AutoAwesome, null, Modifier.padding(end = 8.dp)); Text(stringResource(R.string.what_to_read))
@@ -168,7 +172,7 @@ fun HomeScreen() {
                 HomeBlock.FOR_YOU -> shelf(R.string.home_for_you, forYou.map { it.first }, null, { b -> forYou.first { it.first.id == b.id }.second.let { s -> stringResource(reasonLabel(s.field), if (s.field == TasteField.AUTHOR) s.because else s.value, s.because) } }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.RECENT -> shelf(R.string.home_recent, recent, { nav.library(LibraryFilter()) }) { nav.read(it.id) }
                 HomeBlock.ADDED -> shelf(R.string.home_added, rows.added, { nav.library(LibraryFilter(sort = SortBy.ADDED)) }) { nav.open(Route.Card(it.id)) }
-                HomeBlock.PLANNED -> shelf(R.string.home_planned, books.filter { it.status == BookStatus.PLANNED }.take(12), { nav.library(LibraryFilter(BookStatus.PLANNED)) }) { nav.open(Route.Card(it.id)) }
+                HomeBlock.PLANNED -> shelf(R.string.home_planned, own.filter { it.status == BookStatus.PLANNED }.take(12), { nav.library(LibraryFilter(BookStatus.PLANNED)) }) { nav.open(Route.Card(it.id)) }
                 HomeBlock.FANDOMS -> item { FandomStrip(rows.fandoms) }
                 HomeBlock.SMART -> rows.smart.forEach { (sh, list) -> shelf({ "✦ " + sh.name }, list, { sh.filter?.let(nav::library) }) { nav.open(Route.Card(it.id)) } }
                 HomeBlock.SERIES -> shelf(R.string.home_series, rows.next, null) { nav.open(Route.Card(it.id)) }
@@ -199,7 +203,7 @@ fun HomeScreen() {
             item { TextButton({ arrange = true }, Modifier.padding(start = 8.dp, top = 16.dp)) { Icon(Icons.Default.Dashboard, null, Modifier.padding(end = 8.dp)); Text(stringResource(R.string.arrange_home)) } }
         }
     }
-    if (picking) PickSheet(books.orEmpty(), wpm) { picking = false }
+    if (picking) PickSheet(own, wpm) { picking = false }
     if (arrange) Sheet({ arrange = false }) {
         Section(stringResource(R.string.arrange_home))
         s.homeBlocks.forEachIndexed { i, b ->
@@ -252,7 +256,8 @@ class HomeRows(
     val fandoms: List<Pair<String, List<Book>>> = emptyList(), val smart: List<Pair<Shelf, List<Book>>> = emptyList(),
 ) {
     companion object {
-        fun of(books: List<Book>, shelves: List<Shelf>, links: List<ShelfBook>): HomeRows {
+        fun of(all: List<Book>, shelves: List<Shelf>, links: List<ShelfBook>): HomeRows {
+            val books = all.filter { !it.isDocument }
             val order = SeriesOrder(books)
             val pairs = links.mapTo(HashSet()) { it.shelfId to it.bookId }
             val now = System.currentTimeMillis()
@@ -260,7 +265,7 @@ class HomeRows(
                 forYou(books, order = order),
                 books.filter { it.status == BookStatus.FINISHED }.mapNotNull(order::next).filter { it.openedAt == null }.distinctBy { it.id }.take(12),
                 books.sortedByDescending { it.addedAt }.take(12), byFandom(books).take(12),
-                shelves.mapNotNull { sh -> sh.filter?.let { f -> sh to books.filter { f.matches(it, "", pairs, now) }.sort(f.sort).take(12) } },
+                shelves.mapNotNull { sh -> sh.filter?.let { f -> sh to all.filter { f.matches(it, "", pairs, now) }.sort(f.sort).take(12) } },
             )
         }
     }

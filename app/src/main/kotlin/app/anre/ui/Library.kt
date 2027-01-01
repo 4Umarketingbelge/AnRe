@@ -66,6 +66,7 @@ import app.anre.core.Completion
 import app.anre.core.Query
 import app.anre.data.AppJson
 import app.anre.data.Book
+import app.anre.data.BookKind
 import app.anre.data.BookStatus
 import app.anre.data.ContentHit
 import app.anre.data.Shelf
@@ -90,11 +91,14 @@ data class LibraryFilter(
     val added: Age? = null, val rating: Int = 0, val pairing: String? = null, val completion: Completion? = null, val age: String? = null,
     /** Метки, которые читатель не хочет видеть. */
     val without: Set<String> = emptySet(), val sort: SortBy = SortBy.RECENT,
+    /** Полка «Документы» вместо книг. */
+    val documents: Boolean = false,
 ) {
     val active get() = copy(sort = SortBy.RECENT) != LibraryFilter()
 
-    fun matches(b: Book, text: String, links: Set<Pair<String, String>>, now: Long) =
-        (status == null || b.status == status) && (!favorite || b.favorite) && (shelf == null || shelf to b.id in links) &&
+    /** Документы показываются отдельно от книг. Исключения — поиск ([searching]) и полка, на которую документ поставил сам читатель. */
+    fun matches(b: Book, text: String, links: Set<Pair<String, String>>, now: Long, searching: Boolean = text.isNotBlank()) =
+        (b.isDocument == documents || !documents && (searching || shelf != null)) && (status == null || b.status == status) && (!favorite || b.favorite) && (shelf == null || shelf to b.id in links) &&
             (series == null || b.series == series) && (genre == null || genre in parts(b.genre)) && (language == null || b.language == language) &&
             (folder == null || b.folder == folder) && (tag == null || tag in parts(b.tags)) && (fandom == null || if (fandom.isEmpty()) b.fandom.isBlank() else fandom in parts(b.fandom)) &&
             (pairing == null || pairing in parts(b.pairing)) && (completion == null || b.completion == completion.name) && (age == null || b.ageRating == age) &&
@@ -146,9 +150,10 @@ fun LibraryScreen() {
     var sorting by remember { mutableStateOf(false) }
     val rules = remember(shelves) { shelves.mapNotNull { sh -> sh.filter?.let { sh to it } } }
     val pairs = remember(links) { links.map { it.shelfId to it.bookId }.toSet() }
+    val hasPapers = remember(books) { books.any { it.isDocument } }
     var shown by remember { mutableStateOf<List<Book>?>(null) }
     LaunchedEffect(books, text, inside, filter, pairs) {
-        shown = withContext(Dispatchers.Default) { books.filter { filter.matches(it, if (inside) "" else text, pairs, System.currentTimeMillis()) }.sort(filter.sort) }
+        shown = withContext(Dispatchers.Default) { books.filter { filter.matches(it, if (inside) "" else text, pairs, System.currentTimeMillis(), text.isNotBlank()) }.sort(filter.sort) }
     }
     androidx.activity.compose.BackHandler(picked.isNotEmpty()) { picked.clear() }
 
@@ -167,6 +172,7 @@ fun LibraryScreen() {
                 // Выбранный фандом стоит первым: сразу видно, почему список короткий.
                 filter.fandom?.let { f -> Chip(true, f.ifEmpty { stringResource(R.string.without_fandom) } + "  ✕") { set(filter.copy(fandom = null)) } }
                 Chip(!filter.active, stringResource(R.string.all)) { set(LibraryFilter(sort = filter.sort)) }
+                if (filter.documents || hasPapers) Chip(filter.documents, stringResource(R.string.documents)) { set(LibraryFilter(sort = filter.sort, documents = !filter.documents)) }
                 rules.forEach { (sh, rule) -> Chip(filter == rule, "✦ " + sh.name) { set(if (filter == rule) LibraryFilter() else rule) } }
                 Chip(filter.favorite, stringResource(R.string.favorites)) { set(filter.copy(favorite = !filter.favorite)) }
                 val used = remember(books) { books.map { it.status }.toSet() }
@@ -203,6 +209,8 @@ fun LibraryScreen() {
                 inside && text.trim().length >= 3 -> ContentResults(text, list.orEmpty())
                 list == null -> {}
                 books.isEmpty() -> EmptyLibrary(add, folder)
+                // На полке одни документы: пустой список без объяснения выглядел бы пропажей.
+                list.isEmpty() && hasPapers && !filter.active && text.isBlank() -> Empty(stringResource(R.string.only_documents), stringResource(R.string.only_documents_hint)) { Button({ set(LibraryFilter(documents = true)) }) { Text(stringResource(R.string.documents)) } }
                 list.isEmpty() -> Empty(stringResource(R.string.nothing_found), stringResource(R.string.nothing_found_hint)) { TextButton({ text = ""; set(LibraryFilter()) }) { Text(stringResource(R.string.reset_filters)) } }
                 s.grid -> LazyVerticalGrid(GridCells.Adaptive(100.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     items(list, key = { it.id }) { b ->
@@ -356,6 +364,7 @@ private fun BatchEdit(ids: List<String>, shelves: List<Shelf>, onClose: () -> Un
     val app = LocalContext.current.app
     var status by remember { mutableStateOf<BookStatus?>(null) }
     var shelf by remember { mutableStateOf<String?>(null) }
+    var kind by remember { mutableStateOf<BookKind?>(null) }
     val names = listOf(R.string.author, R.string.series, R.string.genre, R.string.fandom, R.string.tags, R.string.language)
     val values = remember { mutableStateListOf(*Array(names.size) { "" }) }
     Sheet(onClose) {
@@ -365,6 +374,8 @@ private fun BatchEdit(ids: List<String>, shelves: List<Shelf>, onClose: () -> Un
             names.forEachIndexed { i, n -> OutlinedTextField(values[i], { values[i] = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), label = { Text(stringResource(n)) }, singleLine = true) }
             Section(stringResource(R.string.status))
             Choice(BookStatus.entries, { it == status }, { stringResource(statusLabel(it)) }) { status = if (status == it) null else it }
+            Section(stringResource(R.string.move_to))
+            Choice(listOf(BookKind.BOOK, BookKind.DOCUMENT), { it == kind }, { stringResource(if (it == BookKind.BOOK) R.string.kind_books else R.string.documents) }) { kind = if (kind == it) null else it }
             if (shelves.isNotEmpty()) { Section(stringResource(R.string.add_to_shelf)); Choice(shelves, { it.id == shelf }, { it.name }) { shelf = if (shelf == it.id) null else it.id } }
             Button({
                 val v = values.map { it.trim() }
@@ -372,7 +383,7 @@ private fun BatchEdit(ids: List<String>, shelves: List<Shelf>, onClose: () -> Un
                     for (id in ids) {
                         app.library.edit(id) { b ->
                             fun String.or(old: String) = ifEmpty { old }
-                            b.copy(author = v[0].or(b.author), series = v[1].or(b.series), genre = v[2].or(b.genre), fandom = v[3].or(b.fandom), tags = v[4].or(b.tags), language = v[5].or(b.language))
+                            b.copy(author = v[0].or(b.author), series = v[1].or(b.series), genre = v[2].or(b.genre), fandom = v[3].or(b.fandom), tags = v[4].or(b.tags), language = v[5].or(b.language), kind = kind ?: b.kind)
                         }
                         status?.let { app.library.setStatus(id, it) }
                         shelf?.let { app.dao.link(ShelfBook(it, id)) }

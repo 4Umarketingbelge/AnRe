@@ -98,7 +98,7 @@ class Sync(private val context: Context, private val library: Library, private v
         val toLocal = HashMap<String, String>()
         for ((b, e) in pairs) {
             toLocal[e.id] = b.id
-            var h = SyncHere(e.id, b.chapter, b.block, b.offset, b.status, b.finishedAt, b.timesRead, b.rating, b.favorite, before[b.id]?.known ?: 0)
+            var h = SyncHere(e.id, b.chapter, b.block, b.offset, b.status, b.finishedAt, b.timesRead, b.rating, b.favorite, before[b.id]?.known ?: 0, b.kind)
             val p = e.place
             if (p != null) {
                 h = h.copy(known = p.at)
@@ -113,16 +113,18 @@ class Sync(private val context: Context, private val library: Library, private v
                 }
             }
             val s = e.status?.takeIf { it.status != b.status || it.finishedAt != b.finishedAt || it.timesRead != b.timesRead }
-            val o = e.opinion?.takeIf { it.rating != b.rating || it.favorite != b.favorite }
+            val o = e.opinion?.takeIf { it.rating != b.rating || it.favorite != b.favorite || it.kind != BookKind.AUTO && it.kind != b.kind }
+            // Прежняя версия приложения о документах не знает и присылает AUTO: решение читателя это не отменяет.
+            val kind = o?.kind?.takeIf { it != BookKind.AUTO } ?: b.kind
             if (s != null || o != null) {
                 library.edit(b.id) { x ->
                     x.copy(
                         status = s?.status ?: x.status, finishedAt = if (s != null) s.finishedAt else x.finishedAt, timesRead = s?.timesRead ?: x.timesRead,
-                        rating = o?.rating ?: x.rating, favorite = o?.favorite ?: x.favorite,
+                        rating = o?.rating ?: x.rating, favorite = o?.favorite ?: x.favorite, kind = if (o != null) kind else x.kind,
                     )
                 }
                 if (s != null) h = h.copy(status = s.status, finishedAt = s.finishedAt, timesRead = s.timesRead)
-                if (o != null) h = h.copy(rating = o.rating, favorite = o.favorite)
+                if (o != null) h = h.copy(rating = o.rating, favorite = o.favorite, kind = kind)
             }
             out[b.id] = h
         }

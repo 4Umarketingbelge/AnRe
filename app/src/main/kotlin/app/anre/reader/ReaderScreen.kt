@@ -296,7 +296,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
 
     // Скорость чтения этого читателя — для прогноза времени.
     var wpm by remember { mutableStateOf(0) }
-    LaunchedEffect(model) { wpm = ReadingStats.wordsPerMinute(app.dao.allSessions().map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
+    LaunchedEffect(model) { wpm = ReadingStats.wordsPerMinute(app.sessions.first().map { SessionInfo(it.bookId, it.start, it.durationMs, it.words) }) }
 
     val hits = remember { Hits() }
     val paged = s.mode == ReadMode.PAGES

@@ -23,6 +23,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 enum class BookStatus { NEW, PLANNED, READING, FINISHED, REREADING, PAUSED, DROPPED, WAITING }
 
+/** Где лежит файл: среди книг или на полке «Документы». AUTO — читатель не решал, см. [Book.isDocument]. */
+enum class BookKind { AUTO, BOOK, DOCUMENT }
+
 @Serializable
 @Entity(tableName = "books", indices = [Index("hash"), Index("mark"), Index("openedAt")])
 data class Book(
@@ -84,10 +87,32 @@ data class Book(
     val ready: Boolean = true,
     /** Почему книгу не удалось подготовить (имя BookError). */
     val problem: String = "",
+    /** Куда файл поставил сам читатель. */
+    @ColumnInfo(defaultValue = "AUTO") val kind: BookKind = BookKind.AUTO,
 ) {
     val anchor get() = Anchor(chapter, block, offset, excerpt)
     val bookFormat get() = runCatching { BookFormat.valueOf(format) }.getOrDefault(BookFormat.UNKNOWN)
     val wordsLeft get() = ((1 - progress) * words).toInt()
+
+    /**
+     * Документ, а не книга: стоит на своей полке и не попадает в статистику. Пока читатель не решил сам, документом считается короткий текстовый файл
+     * без примет книги. Автор в DOCX и HTML не примета: туда его пишет сама программа.
+     */
+    val isDocument: Boolean get() = when (kind) {
+        BookKind.BOOK -> false
+        BookKind.DOCUMENT -> true
+        BookKind.AUTO -> bookFormat in PAPERS && sourceUrl.isBlank() && fandom.isBlank() && series.isBlank() && (author.isBlank() || bookFormat !in PLAIN) &&
+            (if (words > 0) words <= PAPER_WORDS else sizeBytes <= PAPER_BYTES)
+    }
+
+    private companion object {
+        val PLAIN = setOf(BookFormat.TXT, BookFormat.MARKDOWN)
+        val PAPERS = PLAIN + setOf(BookFormat.DOCX, BookFormat.ODT, BookFormat.RTF, BookFormat.HTML)
+        /** Примерно три авторских листа, полтора часа чтения. */
+        const val PAPER_WORDS = 20_000
+        /** Пока файл не разобран, число слов неизвестно. */
+        const val PAPER_BYTES = 250_000L
+    }
 }
 
 enum class NoteKind { BOOKMARK, HIGHLIGHT, ERROR, /** Слово из словаря, сохранённое в личный список. */ WORD }
@@ -239,6 +264,7 @@ interface LibraryDao {
     @Query("SELECT * FROM sessions") suspend fun allSessions(): List<Session>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertSessions(s: List<Session>)
     @Query("UPDATE sessions SET bookId = :to WHERE bookId = :from") suspend fun moveSessions(from: String, to: String)
+    @Query("DELETE FROM sessions WHERE bookId = :id") suspend fun deleteSessionsOf(id: String)
     @Query("DELETE FROM sessions") suspend fun clearSessions()
     @Query("DELETE FROM sessions WHERE start < :at") suspend fun clearSessionsBefore(at: Long)
 
@@ -295,14 +321,18 @@ interface LibraryDao {
 
 @Database(
     entities = [Book::class, Note::class, Session::class, Shelf::class, ShelfBook::class, Rule::class, FeedSource::class, FeedItem::class, CheckLog::class, AudioItem::class],
-    version = 2,
+    version = 3,
 )
 abstract class AnreDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 
     companion object {
         // Разрушающая миграция намеренно не включена: потеря каталога хуже падения.
-        fun open(context: Context, name: String = "library.db"): AnreDb = Room.databaseBuilder(context, AnreDb::class.java, name).addMigrations(V2).build()
+        fun open(context: Context, name: String = "library.db"): AnreDb = Room.databaseBuilder(context, AnreDb::class.java, name).addMigrations(V2, V3).build()
+
+        val V3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE books ADD COLUMN kind TEXT NOT NULL DEFAULT 'AUTO'")
+        }
 
         /** Только добавляет: ни одна прежняя запись не переписывается. */
         val V2 = object : Migration(1, 2) {

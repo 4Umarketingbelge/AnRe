@@ -72,6 +72,7 @@ import app.anre.core.DiffLine
 import app.anre.core.Limits
 import app.anre.core.copyLimited
 import app.anre.data.Book
+import app.anre.data.BookKind
 import app.anre.data.BookStatus
 import app.anre.data.NetworkDisabled
 import app.anre.data.Note
@@ -178,6 +179,7 @@ fun BookScreen(id: String) {
             if (b.pending || b.newChapters > 0) UpdateRow(b)
             Section(stringResource(R.string.status))
             Choice(BookStatus.entries, { it == b.status }, { stringResource(statusLabel(it)) }) { app.scope.launch { app.library.setStatus(id, it) } }
+            SwitchRow(stringResource(R.string.document), b.isDocument, stringResource(R.string.document_hint)) { on -> app.scope.launch { app.library.edit(id) { it.copy(kind = if (on) BookKind.DOCUMENT else BookKind.BOOK) } } }
             if (shelves.isNotEmpty()) {
                 Section(stringResource(R.string.shelves))
                 Choice(shelves, { s -> links.any { it.shelfId == s.id && it.bookId == id } }, { it.name }) { s ->

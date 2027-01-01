@@ -70,7 +70,8 @@ private const val AWAY_DAYS = 30L
 
 /** Сколько уже сделано для каждой руны. Считается заново по истории; отдельно хранятся только открытые герои. */
 fun runeProgress(books: List<Book>, sessions: List<Session>, counts: RuneCounts, zone: ZoneId = ZoneId.systemDefault()): Map<RuneAward, Int> {
-    val done = books.filter { it.status == BookStatus.FINISHED || it.timesRead > 0 }
+    val own = books.filter { !it.isDocument }
+    val done = own.filter { it.status == BookStatus.FINISHED || it.timesRead > 0 }
     val times = sessions.map { Instant.ofEpochMilli(it.start).atZone(zone) to it }
     val days = times.filter { it.second.durationMs >= 60_000 }.map { it.first.toLocalDate() }.toSet()
     var best = 0
@@ -84,7 +85,7 @@ fun runeProgress(books: List<Book>, sessions: List<Session>, counts: RuneCounts,
             RuneAward.RAIDHO -> best
             RuneAward.KENAZ -> times.count { (t, s) -> t.hour < 5 && s.durationMs >= 600_000 }
             RuneAward.GEBO -> counts.notes
-            RuneAward.WUNJO -> books.count { it.rating == 5 }
+            RuneAward.WUNJO -> own.count { it.rating == 5 }
             RuneAward.HAGALAZ -> (sessions.sumOf { it.durationMs } / 3_600_000).toInt()
             RuneAward.NAUTHIZ -> sessions.groupBy { it.bookId }.values.count { own ->
                 own.sortedBy { it.start }.zipWithNext().any { (a, b) -> b.start - a.start - a.durationMs >= TimeUnit.DAYS.toMillis(AWAY_DAYS) }
@@ -93,15 +94,16 @@ fun runeProgress(books: List<Book>, sessions: List<Session>, counts: RuneCounts,
             RuneAward.JERA -> done.mapNotNull { it.finishedAt }.groupingBy { Instant.ofEpochMilli(it).atZone(zone).year }.eachCount().values.maxOrNull() ?: 0
             RuneAward.EIHWAZ -> sessions.sumOf { it.words.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             RuneAward.PERTHRO -> done.flatMap { LibraryFilter.parts(it.genre) }.distinctBy { it.lowercase() }.size
-            RuneAward.ALGIZ -> books.count { it.favorite }
+            RuneAward.ALGIZ -> own.count { it.favorite }
             RuneAward.SOWILO -> times.count { (t, s) -> t.hour in 5..7 && s.durationMs >= 600_000 }
             RuneAward.TIWAZ -> done.size
-            RuneAward.BERKANO -> books.count { it.timesRead > 1 }
+            RuneAward.BERKANO -> own.count { it.timesRead > 1 }
             RuneAward.EHWAZ -> done.filter { it.series.isNotBlank() }.groupingBy { it.series.trim().lowercase() }.eachCount().values.maxOrNull() ?: 0
             RuneAward.MANNAZ -> counts.people
             RuneAward.LAGUZ -> counts.heard
             RuneAward.INGWAZ -> counts.words
             RuneAward.DAGAZ -> ((times.groupBy({ it.first.toLocalDate() }, { it.second.durationMs }).values.maxOfOrNull { it.sum() } ?: 0) / 3_600_000).toInt()
+            // Вся библиотека, как и раньше: открытая руна не должна погаснуть оттого, что часть файлов ушла в документы.
             RuneAward.OTHALA -> books.size
         }
     }
