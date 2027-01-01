@@ -6,7 +6,6 @@ import kotlinx.coroutines.job
 import org.robolectric.Shadows.shadowOf
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.WorkManager
 import app.anre.data.Book
 import app.anre.data.ImportResult
 import kotlinx.coroutines.runBlocking
@@ -22,9 +21,6 @@ internal fun AnreApp.finish() {
     scope.cancel()
     val until = System.currentTimeMillis() + 5_000
     while (scope.coroutineContext.job.children.any() && System.currentTimeMillis() < until) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(2) }
-    // WorkManager следит за условиями работ в своём потоке: оставленный без присмотра, он падает, когда среду проверки уже разобрали.
-    val works = WorkManager.getInstance(this).cancelAllWork().result
-    while (!works.isDone && System.currentTimeMillis() < until) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(2) }
     val report = CrashLog.file(this)
     if (report.exists()) throw AssertionError("Приложение записало отчёт о сбое:\n" + report.readText())
 }

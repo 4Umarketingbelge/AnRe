@@ -20,7 +20,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import androidx.work.testing.WorkManagerTestInitHelper
 
 /** Маленький сайт на этом же компьютере. */
 internal class Site(private val answer: (String) -> Pair<Int, String>) {
@@ -71,7 +70,7 @@ class WebTest : UiTest() {
     private fun page(title: String, body: String) = "<html><head><title>$title</title></head><body><h1>$title</h1><a rel=author href='/u'>Анна Рунина</a>$body</body></html>"
     private fun chapter(n: Int) = "<div class='text'>" + (1..8).joinToString("") { "<p>${paragraph(n, it)}</p>" } + "</div>"
 
-    init { settings { it.copy(network = true) }; app.sources.pause = 1; WorkManagerTestInitHelper.initializeTestWorkManager(app) }
+    init { settings { it.copy(network = true) }; app.sources.pause = 1 }
     @After fun stop() = site.stop()
 
     @Test fun workWithChapterList() = runBlocking<Unit> {
