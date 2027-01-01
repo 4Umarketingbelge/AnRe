@@ -160,7 +160,7 @@ fun Panels(panel: Panel, model: ReaderModel, notes: List<Note>, theme: PageTheme
     val app = LocalContext.current.app
     val s = LocalSettings.current
     when (panel) {
-        Panel.NONE -> {}
+        Panel.NONE, Panel.SWITCH -> {}
         Panel.RECAP -> Sheet(onClose) { RecapPanel(model, notes, onClose) }
         Panel.BEFORE -> if (previous != null) Sheet(onClose) { BeforePanel(previous, onClose) }
         Panel.LISTEN -> Sheet(onClose) { ListenPanel(model, onClose) }

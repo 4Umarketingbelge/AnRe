@@ -366,6 +366,8 @@
     <string name="read_from_here">Read aloud from here</string>
     <string name="reading">Reading</string>
     <string name="reading_history">Reading history</string>
+    <string name="switch_book">Recent books</string>
+    <string name="switch_book_empty">No other books in progress yet</string>
     <string name="reading_now">Reading now</string>
     <string name="reading_speed">Speed</string>
     <string name="reading_takes">About %1$s of reading</string>

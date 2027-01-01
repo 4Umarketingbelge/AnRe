@@ -132,7 +132,7 @@ import app.anre.tts.PlayerService
 
 val MARK_COLORS = listOf(0xFFE3BE78, 0xFFA796D0, 0xFF7DB88F, 0xFF76A9D8, 0xFFDC7F78).map(::Color)
 
-enum class Panel { NONE, RECAP, CAST, CONTENTS, STYLE, SEARCH, SPEECH, AUTO, AUTHOR, CLEAN, BEFORE, LISTEN, PAIR, SOUND, MORE }
+enum class Panel { NONE, RECAP, CAST, CONTENTS, STYLE, SEARCH, SPEECH, AUTO, AUTHOR, CLEAN, BEFORE, LISTEN, PAIR, SOUND, MORE, SWITCH }
 
 @Composable
 fun ReaderScreen(bookId: String, start: Anchor?, onClose: () -> Unit, onOpenBook: (String) -> Unit) {
@@ -505,10 +505,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
             Surface(shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.onlyTop()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconAction(Icons.AutoMirrored.Filled.ArrowBack, R.string.back, onClick = onClose)
-                    Column(Modifier.weight(1f)) {
-                        Text(model.book.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                        if (model.book.author.isNotBlank()) Text(model.book.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                    }
+                    BookSwitch(model.book, Modifier.weight(1f)) { chrome = false; panel = Panel.SWITCH }
                     val marked = notes.any { it.kind == NoteKind.BOOKMARK && it.chapter == model.position.chapter && it.block == model.position.block }
                     IconAction(if (marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, R.string.bookmark) { model.bookmark(notes) }
                     IconAction(Icons.Default.Search, R.string.search) { chrome = false; panel = Panel.SEARCH }
@@ -549,6 +546,7 @@ private fun TextReader(model: ReaderModel, onClose: () -> Unit, onOpenBook: (Str
         if (speaking != null && !chrome && selection == null && panel != Panel.STYLE) SpeechBar(speaking, Modifier.align(Alignment.BottomCenter))
     }
 
+    if (panel == Panel.SWITCH) SwitchPanel(remember(model) { model.volumes.mapTo(HashSet()) { it.book.id } }, { panel = Panel.NONE }, onOpenBook)
     Panels(panel, model, notes, theme, who, previous, recorded, onClose = { panel = Panel.NONE }, onPanel = { panel = it })
     footnote?.let { text ->
         FootnoteDialog(text, onClose = { footnote = null }) { url ->
