@@ -45,15 +45,18 @@ fun joinedPlace(all: List<Book>, latest: Book): ReadingPlace? {
     return ReadingPlace(book, volumes)
 }
 
-/** Что показать на главной под «Сейчас читаю». [books] — от недавно открытых к давним. */
-fun readingNow(books: List<Book>, s: AppSettings): ReadingPlace? {
+/** Сколько последних книг листается на главной и предлагается прямо из чтения. */
+const val RECENT_PLACES = 5
+
+/** Что показать на главной под «Сейчас читаю»: последние недочитанные, цикл подряд — одним местом. [books] — от недавно открытых к давним. */
+fun readingNow(books: List<Book>, s: AppSettings, limit: Int): List<ReadingPlace> {
     val seen = HashSet<String>()
-    for (b in books) {
-        if (b.openedAt == null) continue
-        if (!s.joins(b)) { if (b.status in CLOSED) continue else return ReadingPlace(b) }
-        if (seen.add(b.series.trim().lowercase())) joinedPlace(books, b)?.let { return it }
-    }
-    return null
+    return books.asSequence().filter { it.openedAt != null }
+        .mapNotNull { b ->
+            if (!s.joins(b)) ReadingPlace(b).takeIf { b.status !in CLOSED }
+            else if (seen.add(b.series.trim().lowercase())) joinedPlace(books, b) else null
+        }
+        .take(limit).toList()
 }
 
 /** Недавние книги; цикл, который читают подряд, занимает одно место, а не по месту на каждый том. */

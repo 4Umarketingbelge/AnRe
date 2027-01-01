@@ -145,7 +145,7 @@ class SeriesTest : UiTest() {
         val (a, b, c) = volumes(true)
         val s = app.settings.data.first()
         fun at(x: Book, p: Float, opened: Long?, status: BookStatus = BookStatus.READING, finished: Long? = null) = x.copy(progress = p, openedAt = opened, status = status, finishedAt = finished, chars = 1000, words = 200)
-        fun now(vararg l: Book, settings: app.anre.data.AppSettings = s) = l.sortedByDescending { it.openedAt ?: 0 }.let { readingNow(it, settings) }
+        fun now(vararg l: Book, settings: app.anre.data.AppSettings = s) = l.sortedByDescending { it.openedAt ?: 0 }.let { readingNow(it, settings, 1).firstOrNull() }
         val done = BookStatus.FINISHED
         val new = BookStatus.NEW
         assertEquals(a.id, now(at(a, 0.4f, 1), at(b, 0f, 2), at(c, 0f, null, new))?.book?.id, "второй том только открыли")

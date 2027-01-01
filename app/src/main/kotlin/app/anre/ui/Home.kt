@@ -3,6 +3,7 @@ package app.anre.ui
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,11 +13,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -35,16 +41,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +88,7 @@ import app.anre.core.Suggestion
 import app.anre.core.Taste
 import app.anre.core.TasteField
 import app.anre.core.Traits
+import app.anre.reader.RECENT_PLACES
 import app.anre.reader.ReadingPlace
 import app.anre.reader.SeriesOrder
 import app.anre.reader.readingNow
@@ -136,22 +150,22 @@ fun HomeScreen() {
     val last by produceState<ReadingPlace?>(null) {
         val b = app.dao.lastOpened() ?: return@produceState
         val set = app.settings.data.first()
-        value = readingNow(if (set.joins(b)) app.dao.allBooks().sortedByDescending { it.openedAt ?: 0 } else listOf(b), set)
+        value = readingNow(if (set.joins(b)) app.dao.allBooks().sortedByDescending { it.openedAt ?: 0 } else listOf(b), set, 1).firstOrNull()
     }
-    val reading = remember(books, s.joined) { books?.let { readingNow(it, s) } }
+    val reading = remember(books, s.joined) { books?.let { readingNow(it, s, RECENT_PLACES) }.orEmpty() }
     val recent = remember(books, s.joined) { books?.let { recentBooks(it, s, 12) }.orEmpty() }
     val rows by produceState(HomeRows(), books, shelves, links) { value = if (books == null) HomeRows() else withContext(Dispatchers.Default) { HomeRows.of(books, shelves, links) } }
     val forYou = rows.forYou
 
     // Экран один и тот же до и после загрузки: иначе открытое меню закрылось бы само.
     TabScreen(stringResource(R.string.app_name), actions = { AddButton() }) { m ->
-        if (books == null) { Column(m) { last?.let { Current(it, wpm) } }; return@TabScreen }
+        if (books == null) { Column(m) { last?.let { ReadingCards(listOf(it), wpm) } }; return@TabScreen }
         if (books.isEmpty()) {
             Column(m) { ScanBar(); Box(Modifier.fillMaxSize(), Alignment.Center) { EmptyLibrary(add, folder) } }
             return@TabScreen
         }
         LazyColumn(m, contentPadding = PaddingValues(bottom = 24.dp)) {
-            reading?.let { item { Current(it, wpm) } }
+            if (reading.isNotEmpty()) item { ReadingCards(reading, wpm) }
             if (s.backupFolder.isNotEmpty() && s.backupFailed) item {
                 ActionRow(stringResource(R.string.auto_backup_failed), stringResource(R.string.auto_backup_failed_hint), Icons.Default.Warning) { nav.settings(SettingsPart.BACKUP) }
             }
@@ -351,14 +365,44 @@ private fun Counts(books: List<Book>) {
     }
 }
 
-/** Главная карточка: одно касание — и книга открыта на том же месте. */
+/** Последние открытые книги: первой та, которую читали только что, остальные листаются вбок. */
 @Composable
-private fun Current(place: ReadingPlace, wpm: Int) {
+private fun ReadingCards(places: List<ReadingPlace>, wpm: Int) {
+    val scope = rememberCoroutineScope()
+    val pager = rememberPagerState { places.size }
+    // Открыли другую книгу — она встала первой, и показать надо её, а не место, где остановилась прокрутка.
+    val first = places.first().book.id
+    var shownFirst by rememberSaveable { mutableStateOf(first) }
+    LaunchedEffect(first) { if (shownFirst != first) { pager.scrollToPage(0); shownFirst = first } }
+    // Карточки одной высоты: иначе при прокрутке прыгало бы всё, что ниже.
+    var tallest by remember(places.map { it.book.id }, LocalConfiguration.current) { mutableIntStateOf(0) }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        HorizontalPager(
+            pager, contentPadding = PaddingValues(horizontal = 20.dp), pageSpacing = 8.dp, beyondViewportPageCount = RECENT_PLACES,
+            key = { places[it].book.id }, userScrollEnabled = places.size > 1,
+        ) { i ->
+            val current = i == pager.currentPage
+            val card = Modifier.heightIn(min = with(LocalDensity.current) { tallest.toDp() }).onSizeChanged { if (it.height > tallest) tallest = it.height }
+            Current(places[i], wpm, current, card) { scope.launch { pager.animateScrollToPage(i) } }
+        }
+        if (places.size > 1) Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+            val on = MaterialTheme.colorScheme.primary
+            val off = MaterialTheme.colorScheme.outline
+            repeat(places.size) { i ->
+                Box(Modifier.size(7.dp).then(if (i == pager.currentPage) Modifier.background(on, CircleShape) else Modifier.border(1.dp, off, CircleShape)))
+            }
+        }
+    }
+}
+
+/** Главная карточка: одно касание — и книга открыта на том же месте. Касание края соседней карточки ([current] — нет) только подвигает её. */
+@Composable
+private fun Current(place: ReadingPlace, wpm: Int, current: Boolean, modifier: Modifier, onShow: () -> Unit) {
     val b = place.book
     val nav = LocalNav.current
     val app = LocalContext.current.app
     var left by remember(b.id) { mutableStateOf<Int?>(null) }
-    androidx.compose.runtime.LaunchedEffect(b.id, b.progress, b.ready) {
+    LaunchedEffect(b.id, b.progress, b.ready) {
         left = if (b.bookFormat.isPaged || !b.ready) null else runCatching {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val chapters = app.files.index(app.files.content(b.id)).chapters
@@ -376,11 +420,12 @@ private fun Current(place: ReadingPlace, wpm: Int) {
     val tint = rememberCoverColors(b)
     val gold = if (plain) Color.Black else tint?.let { Color(it.accent) } ?: Gold
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(24.dp))
-            .then(if (plain) Modifier.border(1.dp, Color.Black, RoundedCornerShape(24.dp)) else Modifier.nightLandscape(tint)).clickable { nav.read(b.id) },
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .then(if (plain) Modifier.border(1.dp, Color.Black, RoundedCornerShape(24.dp)) else Modifier.nightLandscape(tint)).clickable { if (current) nav.read(b.id) else onShow() },
+        Alignment.CenterStart,
     ) {
         Row(Modifier.padding(18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Cover(b, Modifier.width(98.dp).opens(b.id))
+            Cover(b, Modifier.width(98.dp).then(if (current) Modifier.opens(b.id) else Modifier))
             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.reading_now).uppercase(), Modifier.padding(bottom = 6.dp), color = gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text(b.title, color = ink, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)

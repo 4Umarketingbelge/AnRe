@@ -365,6 +365,8 @@
     <string name="read_from_here">Слушать отсюда</string>
     <string name="reading">Чтение</string>
     <string name="reading_history">История чтения</string>
+    <string name="switch_book">Последние книги</string>
+    <string name="switch_book_empty">Других начатых книг пока нет</string>
     <string name="reading_now">Сейчас читаю</string>
     <string name="reading_speed">Скорость</string>
     <string name="reading_takes">Читать примерно %1$s</string>
